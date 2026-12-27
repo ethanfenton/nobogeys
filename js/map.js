@@ -10,7 +10,9 @@
   // tile sharpness targets. Hole overview: >= 1.1 tile px per CSS px (z18 on most full holes, z19 on par 3s);
   // green view / zoomed in: >= 0.85 tile px per device px (z19 on phones). Never more than the screen can show.
   const Q_HOLE_CSS = 1.1, Q_DETAIL = 1.0;
-  const CORRIDOR_YDS = 35, OUTSIDE_DROP = 2, UNDER_DROP = 4;  // HD only near the hole; 2 zooms lower elsewhere
+  // HD only near the hole (+25 yds edge margin so the sharp/soft seam stays well off the playing area); 2 zooms lower elsewhere
+  const CORRIDOR_YDS = 70 + 25, TEE_YDS = 45 + 25, GREEN_YDS = 60 + 25, OUTSIDE_DROP = 2, UNDER_DROP = 4;
+  const HIZ = 21;            // zoomed in (pinch / green view): go past 19 where Esri has it (z20-21 in many US areas)
   const HOLD_ME = 300;
   const PLAYER_RANGE = 650, HIT = 28, TOUCH_LIFT = 40;
   const D = { padTop: 110, padBottom: 40, padSide: 18 };
@@ -27,12 +29,41 @@
     return { lat: Math.atan(Math.sinh(Math.PI * (1 - 2 * y / n))) * 180 / Math.PI, lon: x / n * 360 - 180 };
   }
   const pxPerMeter = (z, lat) => 256 * 2 ** z / (EARTH * Math.cos(lat * Math.PI / 180));
-  function chooseZ(cssPerM, dpr, lat, detail, maxZ) {
-    const cap = Math.min(MAXZ, maxZ || MAXZ), per = detail ? dpr * Q_DETAIL : Math.min(dpr * Q_DETAIL, Q_HOLE_CSS);
+  function chooseZ(cssPerM, dpr, lat, detail, maxZ, hi) {
+    const cap = Math.min(hi ? HIZ : MAXZ, maxZ || (hi ? HIZ : MAXZ)), per = detail ? dpr * Q_DETAIL : Math.min(dpr * Q_DETAIL, Q_HOLE_CSS);
     for (let k = MINZ; k <= cap; k++) if (pxPerMeter(k, lat) >= cssPerM * per) return k;
     return cap;
   }
-  const tileUrl = (z, x, y) => TILE.replace('{z}', z).replace('{y}', y).replace('{x}', x);
+  // above z19, ask for a 404 instead of Esri's grey "Map data not yet available" tile (ArcGIS REST blankTile=false)
+  const tileUrl = (z, x, y) => TILE.replace('{z}', z).replace('{y}', y).replace('{x}', x) + (z > 19 ? '?blankTile=false' : '');
+  /* where Esri has no imagery above some zoom: remember the max per z19 tile (memory + localStorage) so we don't retry */
+  const AREA_KEY = 'nb.maxz';
+  let areaMax = null;
+  function areaMaxMap() {
+    if (areaMax) return areaMax;
+    try { areaMax = JSON.parse(localStorage.getItem(AREA_KEY) || '{}') || {}; } catch (_) { areaMax = {}; }
+    return areaMax;
+  }
+  const areaOf = (z, x, y) => { const f = 2 ** (z - 19); return Math.floor(x / f) + '/' + Math.floor(y / f); };
+  function maxZoomAt(z, x, y) { const m = areaMaxMap()[areaOf(z, x, y)]; return m == null ? HIZ : m; }
+  let areaSaveT = 0;
+  function noteMissing(z, x, y) {
+    const M = areaMaxMap(), k = areaOf(z, x, y), cur = M[k] == null ? HIZ : M[k];
+    if (z - 1 < cur) { M[k] = Math.max(19, z - 1); clearTimeout(areaSaveT); areaSaveT = setTimeout(() => {
+      try { const keys = Object.keys(M); if (keys.length > 6000) keys.slice(0, keys.length - 6000).forEach(q => delete M[q]); localStorage.setItem(AREA_KEY, JSON.stringify(M)); } catch (_) { } }, 800); }
+  }
+  /* grey placeholder check (in case blankTile=false is ignored): near-uniform light grey image */
+  let probe = null;
+  function isPlaceholder(img) {
+    try {
+      probe = probe || Object.assign(document.createElement('canvas'), { width: 12, height: 12 });
+      const c = probe.getContext('2d', { willReadFrequently: true }); c.drawImage(img, 0, 0, 12, 12);
+      const d = c.getImageData(0, 0, 12, 12).data; let n = 0, sum = 0, sq = 0, chroma = 0;
+      for (let i = 0; i < d.length; i += 4) { const v = (d[i] + d[i + 1] + d[i + 2]) / 3; sum += v; sq += v * v; chroma += Math.max(d[i], d[i + 1], d[i + 2]) - Math.min(d[i], d[i + 1], d[i + 2]); n++; }
+      const mean = sum / n, sd = Math.sqrt(Math.max(0, sq / n - mean * mean));
+      return mean > 185 && chroma / n < 10 && sd < 22;
+    } catch (_) { return false; }   // cross-origin (tainted) image: can't tell, assume real
+  }
   const yd = (a, b) => (ok(a) && ok(b) && window.NBCore) ? Math.round(window.NBCore.yards(a, b)) : null;
   const flat = rs => (Array.isArray(rs) ? rs : []).flatMap(r => Array.isArray(r) ? r : []).filter(ok);
   function centroid(pts) { if (!pts.length) return null; return { lat: pts.reduce((s, p) => s + p.lat, 0) / pts.length, lon: pts.reduce((s, p) => s + p.lon, 0) / pts.length }; }
@@ -227,8 +258,8 @@
   function statTiles() { if (root) root.dataset.tiles = [...cache.values()].filter(e => e.img).length; }
   function resetTiles() { holeToken++; queue = []; wanted = new Set(); for (const [k, e] of cache) if (e.state === 'queued') cache.delete(k); }
   function detailZ(v) {
-    const cssPerM = v.s * pxPerMeter(v.z, v.lat), zoomed = fitV && v.s > fitV.s * 1.25;
-    void zoomed; return chooseZ(cssPerM, dpr(), v.lat, true, opts.maxZoom);
+    const cssPerM = v.s * pxPerMeter(v.z, v.lat), zoomed = fitV && v.s > fitV.s * 1.15;
+    return chooseZ(cssPerM, dpr(), v.lat, true, opts.maxZoom, zoomed || mode === 'green');
   }
   /* hole corridor: tiles (at zoom z) within ~35 yds of the tee, hole line, fairway, green, bunkers and water */
   const corrMemo = new WeakMap();
@@ -237,8 +268,8 @@
     let byZ = corrMemo.get(h); if (!byZ) { byZ = {}; corrMemo.set(h, byZ); }
     if (byZ[z]) return byZ[z];
     const g = geom(h), lat = (g.pin || g.tee || g.all[0] || { lat: 0 }).lat, set = new Set();
-    const buf = CORRIDOR_YDS * 0.9144 * pxPerMeter(z, lat), step = Math.max(8, Math.min(buf, 128));
-    const mark = (x, y) => { for (let i = Math.floor((x - buf) / 256); i <= Math.floor((x + buf) / 256); i++) for (let j = Math.floor((y - buf) / 256); j <= Math.floor((y + buf) / 256); j++) set.add(i + '/' + j); };
+    const ypx = 0.9144 * pxPerMeter(z, lat), buf0 = CORRIDOR_YDS * ypx, step = Math.max(8, Math.min(buf0, 128));
+    const mark = (x, y, buf = buf0) => { for (let i = Math.floor((x - buf) / 256); i <= Math.floor((x + buf) / 256); i++) for (let j = Math.floor((y - buf) / 256); j <= Math.floor((y + buf) / 256); j++) set.add(i + '/' + j); };
     const path = (pts, closed) => {
       const P = pts.filter(ok).map(p => wpx(p, z)); if (!P.length) return;
       if (closed) P.push(P[0]);
@@ -249,6 +280,8 @@
     polys.forEach(r => path(r, true));
     path(g.tee && g.pin ? [g.tee, ...g.line, g.pin] : g.line, false);
     [g.tee, g.pin, h.front, h.back].filter(ok).forEach(p => { const q = wpx(p, z); mark(q.x, q.y); });
+    if (g.tee) { const q = wpx(g.tee, z); mark(q.x, q.y, Math.max(buf0, TEE_YDS * ypx)); }
+    if (g.pin) { const q = wpx(g.pin, z); mark(q.x, q.y, Math.max(buf0, GREEN_YDS * ypx)); }
     for (const r of polys) {   // interiors (big ponds / fairways)
       const P = r.filter(ok).map(p => wpx(p, z)), xs = P.map(p => p.x), ys = P.map(p => p.y);
       for (let i = Math.floor(Math.min(...xs) / 256); i <= Math.floor(Math.max(...xs) / 256); i++) for (let j = Math.floor(Math.min(...ys) / 256); j <= Math.floor(Math.max(...ys) / 256); j++) {
@@ -275,7 +308,11 @@
     const oz = Math.max(MINZ, dz - OUTSIDE_DROP), uz = Math.max(MINZ - 2, dz - UNDER_DROP);
     const und = tilesFor(v, w, h, Math.max(w, h) * 0.25, uz), out = tilesFor(v, w, h, m, oz);
     want = { dz, oz, uz }; wanted = new Set();
-    for (const [z, x, y] of und.concat(out, det)) {
+    const detA = [];   // above z19, swap in the best zoom Esri actually has for that area
+    for (const [z, x, y] of det) { const mz = z > 19 ? Math.min(z, maxZoomAt(z, x, y)) : z, f = 2 ** (z - mz); detA.push([mz, Math.floor(x / f), Math.floor(y / f)]); }
+    const seen = new Set();
+    for (const [z, x, y] of und.concat(out, detA)) {
+      if (seen.has(tkey(z, x, y))) continue; seen.add(tkey(z, x, y));
       const k = tkey(z, x, y); wanted.add(k);
       if (!cache.has(k)) { cache.set(k, { z, x, y, img: null, state: 'queued' }); queue.push(k); }
     }
@@ -296,8 +333,11 @@
       const end = okay => {
         if (fin) return; fin = true; inflight--;
         if (cache.get(k) !== e) { img.src = ''; }                    // evicted meanwhile
-        else if (okay) { e.state = 'ok'; tilesDirty = true; kick(); }
-        else { cache.delete(k); img.src = ''; }                     // failed: forget it, a later view may retry
+        else if (okay && !(e.z > 19 && isPlaceholder(img))) { e.state = 'ok'; tilesDirty = true; kick(); }
+        else {                                                      // failed / no imagery at this zoom
+          cache.delete(k); img.src = '';
+          if (e.z > 19 && navigator.onLine !== false) { noteMissing(e.z, e.x, e.y); scheduleTiles(); }   // fall back to z-1 there
+        }
         statTiles(); pump();
       };
       img.onload = () => end(true); img.onerror = () => end(false);
@@ -320,7 +360,7 @@
   function useTile(k, e) { cache.delete(k); cache.set(k, e); }   // LRU bump
   /* best loaded image for tile (z,x,y): itself, else a sub-rect of a loaded ancestor (no holes while loading) */
   function tileSrc(z, x, y) {
-    for (let k = 0; k <= 5 && z - k >= MINZ - 3; k++) {
+    for (let k = 0; k <= 7 && z - k >= MINZ - 3; k++) {
       const n = 2 ** k, key = tkey(z - k, Math.floor(x / n), Math.floor(y / n)), e = cache.get(key);
       if (e && e.state === 'ok') { useTile(key, e); const sz = 256 / n; return [e.img, (x % n) * sz, (y % n) * sz, sz]; }
     }
@@ -748,9 +788,11 @@
     else if (g.kind === 'pin') pinPos = p;
     invalidate();
   }
+  const maxScale = () => Math.max(greenV ? greenV.s * 3 : 0, fitV.s * 10);
   function clampView() {   // don't let the hole be dragged away entirely
     if (!fitV) return;
-    const lim = Math.max(W(), H()) * 1.2 / V.s;
+    // lenient and zoom-independent: anywhere within the hole (+ a screen of margin at the fit zoom). Never re-centres.
+    const lim = Math.max(W(), H()) * 1.0 / fitV.s;
     V.cx = Math.max(fitV.cx - lim, Math.min(fitV.cx + lim, V.cx)); V.cy = Math.max(fitV.cy - lim, Math.min(fitV.cy + lim, V.cy));
   }
   function anchor(wx, wy, X, Y) {   // move the view so world point (wx,wy) sits under screen point (X,Y)
@@ -765,7 +807,7 @@
     if (gesture.kind === 'pinch') {
       if (ptrs.size < 2) return;
       const [a, b] = [...ptrs.values()], m = mid(a, b), d = Math.hypot(a.x - b.x, a.y - b.y) || 1;
-      V = { ...V, s: Math.max(fitV.s * 0.6, Math.min(greenV ? greenV.s * 2.2 : fitV.s * 8, gesture.s0 * d / gesture.d0)) };
+      V = { ...V, s: Math.max(fitV.s * 0.6, Math.min(maxScale(), gesture.s0 * d / gesture.d0)) };
       anchor(gesture.wx, gesture.wy, m.x, m.y); clampView();
       applyTransform(); invalidate(); return;   // no tile requests mid-pinch; requested on gesture end
     }
@@ -808,7 +850,7 @@
   function onWheel(e) {   // desktop zoom (testing convenience)
     if (!V) return; e.preventDefault();
     const q = local(e), wq = T.inv(q.x, q.y), k = Math.exp(-e.deltaY * 0.0015);
-    V = { ...V, s: Math.max(fitV.s * 0.6, Math.min(greenV ? greenV.s * 2.2 : fitV.s * 8, V.s * k)) };
+    V = { ...V, s: Math.max(fitV.s * 0.6, Math.min(maxScale(), V.s * k)) };
     anchor(wq.x, wq.y, q.x, q.y); clampView();
     applyTransform(); invalidate(); scheduleTiles();
   }

@@ -4,7 +4,7 @@
      so every tile you've seen on the course is there next time, signal or not.
    - Everything else (GolfKit API, fonts) passes straight through.
    Bump VERSION when shipping so old app-file caches are dropped. */
-const VERSION = 'nb-app-v6.0.0';
+const VERSION = 'nb-app-v7.0.0';
 const TILE_CACHE = 'nb-tiles-v1';
 const SHELL = ['./', './index.html', './css/app.css', './js/core.js', './js/storage.js', './js/map.js', './js/dispersion.js', './js/voice.js', './js/app.js',
   './manifest.webmanifest', './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png'];

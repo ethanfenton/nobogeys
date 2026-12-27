@@ -36,7 +36,7 @@
 
   --r-sm:10px; --r-md:14px; --r-lg:20px; --r-xl:26px;
   --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:24px; --s6:32px;
-  --sat:env(safe-area-inset-top,0px); --sab:env(safe-area-inset-bottom,0px);
+  --sat:env(safe-area-inset-top,0px); --sab-env:env(safe-area-inset-bottom,0px); --sab:var(--sab-env);
   --sal:env(safe-area-inset-left,0px); --sar:env(safe-area-inset-right,0px);
   --tab-h:56px;
   --label:700 11.5px/1 var(--font-ui);  /* the one all-caps micro label */
@@ -690,10 +690,7 @@ small.sc-birdie,small.sc-eagle{color:var(--accent)}small.sc-double{color:var(--b
 /* ---------- 10. v6: no wasted space, one bottom row, Track shot sheet ---------- */
 :root{--gapb:0px}
 html,body{min-height:100%;min-height:-webkit-fill-available}
-#app{top:0;left:0;right:0;bottom:calc(-1 * var(--gapb))}          /* covers the iOS standalone gap under the viewport */
-.tabbar{bottom:calc(-1 * var(--gapb));height:calc(var(--tab-h) + var(--sab) + var(--gapb));padding-bottom:calc(var(--sab) + var(--gapb))}
-.sheet{bottom:calc(-1 * var(--gapb));padding-bottom:calc(var(--sab) + var(--gapb) + 16px)}
-.scrim{bottom:calc(-1 * var(--gapb))}
+
 :root{--tab-h:50px}
 .tabbar button .ic{width:23px;height:23px}
 .holebar{top:calc(var(--sat) + 4px);height:62px}
@@ -727,3 +724,20 @@ html,body{min-height:100%;min-height:-webkit-fill-available}
 @media (max-height:700px){.holebar{height:58px}.hb-yds{font-size:42px}.track-btn{padding:0 12px;font-size:14px}}
 @media (max-width:380px){.track-btn{padding:0 12px;font-size:14px}}
 .tr-where{grid-template-columns:1fr 1fr}
+
+/* ---------- 11. v7: iOS standalone strip (WebKit 313800), tighter top ---------- */
+/* The strip under the page in home-screen mode can't be laid out into; it shows the html/body background.
+   Paint it the tab bar's colour so it reads as part of the bar, and (when the strip exists) drop the
+   home-indicator padding, which falls inside that strip. Every bottom-anchored element uses var(--sab). */
+:root{--tabbar-bg:#0D1210}
+:root[data-theme=sun]{--tabbar-bg:#FAFAF7}
+html,body{background:var(--tabbar-bg)}
+#app{background:var(--bg)}
+.tabbar{background:var(--tabbar-bg);-webkit-backdrop-filter:none;backdrop-filter:none}
+:root[data-theme=sun] .tabbar{background:var(--tabbar-bg)}
+:root.has-gap{--sab:max(0px, calc(var(--sab-env) - var(--gapb)))}
+.holebar{top:max(calc(var(--sat) - 6px), 4px)}
+.map-scrim-top{height:calc(var(--sat) + 24px);background:linear-gradient(rgba(0,0,0,.32),rgba(0,0,0,0))}
+:root[data-theme=sun] .map-scrim-top{opacity:1;background:linear-gradient(rgba(0,0,0,.26),rgba(0,0,0,0))}
+.rail{top:calc(max(calc(var(--sat) - 6px), 4px) + 70px)}
+.toast,.voice,.banner,.shotbar.top{top:max(calc(var(--sat) - 6px), 4px)}

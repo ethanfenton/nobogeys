@@ -27,15 +27,19 @@ async def main():
         if await page.locator('#toast').is_visible(): await page.click('#toastTxt')
         st = lambda n=5: page.evaluate(f"JSON.parse(JSON.stringify(NBApp.state.round.scores.me['{n}']||{{}}))")
         # tee shot, walk, penalty, drop, next shot
-        await page.click('#trackBtn'); await page.click('#trGrid button.is-sug'); await page.click('#trSave'); await page.wait_for_timeout(200)
+        # walk to where the tee shot went in, track it there, then take a penalty drop a few yards away
         la, lo = gps_for(('hole', 5, 200)); await page.context.set_geolocation({'latitude': la + .0006, 'longitude': lo, 'accuracy': 4}); await page.wait_for_timeout(1000)
+        await page.click('#trackBtn'); await page.click('#trGrid button.is-sug'); await page.click('#trSave'); await page.wait_for_timeout(200)
+        await page.context.set_geolocation({'latitude': la + .0003, 'longitude': lo, 'accuracy': 4}); await page.wait_for_timeout(1000)
         await page.click('#scoreBtn'); await page.click('#penBtn'); await page.wait_for_timeout(100)
         await page.screenshot(path=f'{OUT}/penalty_choices.png')
         await page.click('#penChoices [data-k=hazard]'); await page.wait_for_timeout(300)
-        s = await st(); res.append(ok(s['shots'][0]['ctx'].get('penalty') == 'hazard' and s['shots'][0]['end'] is None and s['shots'][1]['type'] == 'penalty', 'penalty marks tee shot, no end at drop'))
+        s = await st(); res.append(ok(s['shots'][0]['ctx'].get('penalty') == 'hazard' and s['shots'][1]['type'] == 'penalty' and s['shots'][1]['pos'], 'penalty marks tee shot; drop spot recorded'))
         await page.evaluate("NBApp.closeSheets()")
-        await page.click('#trackBtn'); await page.click('#trGrid button >> nth=0'); await page.click('#trSave'); await page.wait_for_timeout(200)
-        s = await st(); res.append(ok(s['shots'][0]['end'] is None, 'next shot after drop does not close the penalised shot'))
+        la, lo = gps_for(('hole', 5, 320)); await page.context.set_geolocation({'latitude': la, 'longitude': lo, 'accuracy': 4}); await page.wait_for_timeout(1000)
+        await page.click('#trackBtn'); sub = await page.text_content('#trSub'); res.append(ok(sub == 'From your drop', f'next shot starts at the drop: {sub}'))
+        await page.click('#trGrid button >> nth=0'); await page.click('#trSave'); await page.wait_for_timeout(200)
+        s = await st(); res.append(ok(s['shots'][2]['pos'] == {**s['shots'][1]['pos'], 'acc': None}, 'shot after the drop starts at the drop'))
         await page.click('#scoreBtn'); await page.wait_for_timeout(200)
         v = await page.text_content('#scVal'); res.append(ok(v.strip() == '3', f'suggested score = 2 shots + 1 penalty (putts not yet): {v}'))
         await page.click('#ptPlus'); v = await page.text_content('#scVal'); res.append(ok(v.strip() == '5', f'suggestion adds 2 putts: {v}'))
@@ -43,7 +47,6 @@ async def main():
         await page.click('#ssDone'); s = await st(5); res.append(ok(s['score'] == 5 and s['pen'] == 1, f"saved suggested score with penalty: {s['score']} pen {s['pen']}"))
         # fairway derivation on hole 6: tee shot, walk down the line, next shot
         await page.evaluate("NBApp.go(6)"); la, lo = gps_for(('hole', 6, 1)); await page.context.set_geolocation({'latitude': la, 'longitude': lo, 'accuracy': 4}); await page.wait_for_timeout(900)
-        await page.click('#trackBtn'); await page.click('#trGrid button >> nth=0'); await page.click('#trSave')
         la, lo = gps_for(('hole', 6, 230)); await page.context.set_geolocation({'latitude': la, 'longitude': lo, 'accuracy': 4}); await page.wait_for_timeout(900)
         await page.click('#trackBtn'); await page.click('#trGrid button >> nth=0'); await page.click('#trSave'); await page.wait_for_timeout(200)
         s = await st(6); res.append(ok(s.get('fw') in ('hit', 'left', 'right'), f"fairway derived from tracked tee shot: {s.get('fw')}"))
@@ -103,17 +106,22 @@ async def main():
         res.append(ok(await page.is_visible('#banner'), 'pick banner shown'))
         await page.mouse.click(200, 520); await page.wait_for_timeout(500)
         s = await page.evaluate("JSON.parse(JSON.stringify(NBApp.state.round.scores.me['3']||{}))")
-        sh = (s.get('shots') or [{}])[-1]; res.append(ok(bool(sh.get('pos')) and sh.get('posSource') == 'map', f"shot saved at tapped spot: {bool(sh.get('pos'))} {sh.get('posSource')}"))
+        sh = (s.get('shots') or [{}])[-1]; res.append(ok(bool(sh.get('end')) and sh.get('endSource') == 'map' and sh.get('startSource') == 'tee', f"shot saved: start tee, end at tapped spot: {sh.get('startSource')} {sh.get('endSource')}"))
         res.append(ok(not await page.is_visible('#banner'), 'banner cleared'))
         await page.screenshot(path=f'{OUT}/after_map_track.png')
         res.append(ok(errors == [], f'no errors (map track): {errors}'))
-    # iOS standalone viewport gap: layout viewport 63px shorter than the screen
-    async with open_app(seed_old=True, width=393, height=789) as (page, _, errors):
-        await page.add_init_script("Object.defineProperty(navigator,'standalone',{get:()=>true});Object.defineProperty(screen,'height',{get:()=>852});Object.defineProperty(screen,'width',{get:()=>393})")
-        await stubify(page); await page.reload(); await page.wait_for_timeout(1200)
-        b = await page.evaluate("[getComputedStyle(document.querySelector('.tabbar')).bottom,getComputedStyle(document.documentElement).getPropertyValue('--gapb').trim(),document.getElementById('app').getBoundingClientRect().bottom]")
-        res.append(ok(b[0] == '-63px' and b[1] == '63px' and round(b[2]) == 852, f'standalone gap covered: tabbar bottom {b[0]}, app bottom {b[2]}'))
-        res.append(ok(errors == [], f'no errors (standalone): {errors}'))
+    # iOS standalone strip (WebKit 313800): dock fully above the tab bar, both inside innerHeight, with and without the gap
+    for gap in (True, False):
+        async with open_app(seed_old=True, width=393, height=789 if gap else 852) as (page, _, errors):
+            if gap: await page.add_init_script("Object.defineProperty(navigator,'standalone',{get:()=>true});Object.defineProperty(screen,'height',{get:()=>852});Object.defineProperty(screen,'width',{get:()=>393})")
+            await stubify(page); await safearea(page)
+            b = await page.evaluate("""(()=>{const d=document.getElementById('actionbar').getBoundingClientRect(),t=document.querySelector('.tabbar').getBoundingClientRect();
+              return {db:d.bottom,tt:t.top,tb:t.bottom,ih:innerHeight,gap:document.documentElement.classList.contains('has-gap'),pb:getComputedStyle(document.querySelector('.tabbar')).paddingBottom,
+                      bg:getComputedStyle(document.body).backgroundColor,tbg:getComputedStyle(document.querySelector('.tabbar')).backgroundColor}})()""")
+            res.append(ok(b['db'] <= b['tt'] and b['tb'] <= b['ih'] + .5 and b['gap'] == gap and b['bg'] == b['tbg'] and (b['pb'] == '0px') == gap,
+                          f"gap={gap}: dock bottom {b['db']:.0f} <= tab top {b['tt']:.0f}, tab bottom {b['tb']:.0f} <= {b['ih']}, pad {b['pb']}, body bg = tab bg {b['bg'] == b['tbg']}"))
+            await page.screenshot(path=f"{OUT}/standalone_{'gap' if gap else 'nogap'}.png")
+            res.append(ok(errors == [], f'no errors (standalone {gap}): {errors}'))
     # offline: no cached tee data
     async with open_app(seed_old=True) as (page, _, errors):
         await page.route('**/v1/tools/*', lambda r: r.abort())

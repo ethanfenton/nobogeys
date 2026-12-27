@@ -33,7 +33,7 @@ let course=null,round=null,cur=1,rounds=[],me=null,measure=null,view='play',undo
    status-bar height, leaving a blank band under the tab bar. Measure it and let the app/tab bar/sheets extend over it. */
 function fixViewport(){const sa=navigator.standalone===true||(window.matchMedia&&matchMedia('(display-mode: standalone)').matches);
   const portrait=innerHeight>=innerWidth,sh=portrait?Math.max(screen.height,screen.width):Math.min(screen.height,screen.width),gap=sa?Math.round(sh-innerHeight):0;
-  document.documentElement.style.setProperty('--gapb',(gap>0&&gap<140?gap:0)+'px')}
+  const g=gap>=20&&gap<140?gap:0;document.documentElement.style.setProperty('--gapb',g+'px');document.documentElement.classList.toggle('has-gap',g>0)}
 fixViewport();addEventListener('resize',fixViewport);addEventListener('orientationchange',()=>setTimeout(fixViewport,300));
 async function boot(){
   if(!window.NBCore||!window.NBStore){document.body.insertAdjacentHTML('beforeend','<p style="position:fixed;inset:auto 20px 50% 20px;text-align:center;color:#fff">NoBogeys could not start: a script failed to load. Reload the page.</p>');return}
@@ -66,7 +66,7 @@ async function boot(){
 
 /* ---------- 2. THEME / PREFS ---------- */
 function applyTheme(t){document.documentElement.dataset.theme=t==='sun'?'sun':'';
-  document.querySelector('meta[name=theme-color]').content=t==='sun'?'#EEEDE6':'#0A0E0C';
+  document.querySelector('meta[name=theme-color]').content=t==='sun'?'#FAFAF7':'#0D1210';
   if($('sunToggle'))$('sunToggle').checked=t==='sun';if(mapOK)NBMap.redraw()}
 const prof=()=>NBStore.pref('me',{name:'',hcp:''})||{name:'',hcp:''};
 
@@ -704,7 +704,7 @@ function applyActions(actions,src){
   if(actions.some(a=>a.type==='undo')){undid=doUndo();toast(undid?'Undone':'Nothing to undo');return}
   snap();const s=S();if(!s.shots)s.shots=[];
   for(const a of actions){
-    if(a.type==='shot'){const club=a.club;const sh=addShot(club,str(src,400));did.push(esc(club)+(sh.pos?'':' (no position)'));changed=true}
+    if(a.type==='shot'){const club=a.club,e=gpsEnd();const sh=trackShot(club,e,str(src,400),e?'gps':null);const d=sh.pos&&sh.end?R(C().yards(sh.pos,sh.end)):null;did.push(esc(club)+(d!=null?` · ${d} yds`:sh.end?'':' (no end position)'));changed=true}
     else if(a.type==='score'){s.score=+a.score;did.push(a.score+' · '+esc(C().scoreName(+a.score,hole().par)));changed=true}
     else if(a.type==='putts'){closeApproach(s);s.putts=+a.n;did.push(a.n+' putt'+(+a.n===1?'':'s'));changed=true}
     else if(a.type==='penalty'){addPenalty(a.kind,a.n);did.push(`penalty +${a.n} (${a.kind==='ob'?'OB':a.kind})`);changed=true}
@@ -751,24 +751,44 @@ function suggested(){const st=stripTarget();if(!st||!D())return null;if(onGreen(
 function recentClubs(){const out=[];const rs=[round,...rounds.slice().reverse()].filter(Boolean);
   for(const r of rs){const sc=(r.scores&&r.scores[ME])||{};const ss=Object.keys(sc).sort((a,b)=>b-a).flatMap(n=>(sc[n].shots||[]).slice().reverse());
     for(const x of ss)if(x.club&&!out.includes(x.club))out.push(x.club);if(out.length>=6)break}return out}
-/* Track shot: one button on the map screen -> sheet (club, where from) -> Save. Nothing logs on a single tap. */
-function renderStrip(){const b=$('ballHereBtn');if(!b||!course)return;const o=openShot(peek());b.classList.toggle('hide',!(o&&o.pos&&me&&playerOn()&&C().yards(o.pos,me)>15))}
-let trWhere='gps';
-function trackOrder(){const sug=suggested(),order=[];if(sug)order.push(sug);for(const c of recentClubs())if(!order.includes(c))order.push(c);
+/* Track your last shot (v7 model): you walk to your ball, then record the shot you just hit.
+   start = automatic (hole tee incl. a moved tee -> previous shot's end -> a penalty drop spot); end = you (GPS) or a map tap. */
+function renderStrip(){}
+function trackStart(n=cur){const s=(round&&round.scores[ME][n])||{},sh=s.shots||[],h=hole(n);const last=sh[sh.length-1];
+  if(!last)return h&&h.tee?{p:P2(h.tee),from:'tee'}:{p:null,from:'tee'};
+  if(last.type==='penalty')return{p:last.pos?P2(last.pos):null,from:'drop'};
+  if(last.end)return{p:P2(last.end),from:'last',club:last.club};
+  return{p:null,from:'last',club:last.club}}            // older data: the previous shot has no end recorded
+/* the shot you just hit: start from trackStart(), end at `end`; aim inferred from the start */
+function trackShot(club,end,transcript,endSource){const s=S();s.shots=s.shots||[];const st=trackStart();
+  const pos=st.p?{lat:st.p.lat,lon:st.p.lon,acc:null}:null,e=end?{lat:end.lat,lon:end.lon}:null;
+  const {aim,aimKind}=pos?inferAim(club,pos):{aim:null,aimKind:null};
+  const shot={id:'s'+Date.now()+Math.random().toString(36).slice(2,5),club,t:Date.now(),pos,end:e,aim,aimKind,ctx:transcript?{transcript}:{}};
+  if(endSource)shot.endSource=endSource;if(st.from==='tee'&&pos)shot.startSource='tee';
+  s.shots.push(shot);lastShot={hole:cur,id:shot.id};invalidateModels();return shot}
+function gpsEnd(){return me&&playerOn()?{lat:me.lat,lon:me.lon}:null}
+function logTracked(club,end,src){if(!course)return;snap();const sh=trackShot(club,end,null,src);persist();renderAll();
+  const d=sh.pos&&sh.end?R(C().yards(sh.pos,sh.end)):null;
+  showShotBar(sh,`${esc(club)}${d!=null?` · ${d} yds`:sh.end?'':' · no end position'}`)}
+let trWhere='gps',dispFrom=null;
+function trackOrder(){const st=trackStart(),e=gpsEnd();let sug=null;
+  if(st.p&&e&&D()){try{const ms=models().filter(m=>bagDist(m.club)!=null||m.n>0),r=D().suggestClub(C().yards(st.p,e),Object.fromEntries(ms.map(m=>[m.club,m])));sug=r&&typeof r==='object'?r.club:r}catch(x){}}
+  if(!sug)sug=suggested();const order=[];if(sug)order.push(sug);for(const c of recentClubs())if(!order.includes(c))order.push(c);
   for(const b of bag())if(!order.includes(b.club))order.push(b.club);for(const c of allClubs())if(!order.includes(c))order.push(c);return{order,sug}}
-function openTrack(){if(!course)return;selClub=null;const gpsOk=!!(me&&playerOn());trWhere=gpsOk?'gps':'map';renderTrack();openSheet('trackSheet')}
-function renderTrack(){const {order,sug}=trackOrder(),gpsOk=!!(me&&playerOn());
+function openTrack(){if(!course)return;selClub=null;trWhere=gpsEnd()?'gps':'map';const st=trackStart();dispFrom=st.p;renderTrack();openSheet('trackSheet')}
+function renderTrack(){const {order,sug}=trackOrder(),gpsOk=!!gpsEnd(),st=trackStart();
+  $('trSub').textContent=st.from==='tee'?'From the tee':st.from==='drop'?'From your drop':st.p?`From your last shot (${st.club||'shot'})`:'Start unknown: your last shot has no end';
   $('trGrid').innerHTML=order.map(c=>{const m=modelFor(c);return`<button data-c="${esc(c)}" class="${c===sug?'is-sug':''}${c===selClub?' is-on':''}">${esc(shortClub(c))}${m&&c!=='Putter'?`<small class="num">${R(m.meanDist)}</small>`:''}</button>`}).join('');
   qa('#trWhere button').forEach(b=>{b.setAttribute('aria-checked',String(b.dataset.w===trWhere));if(b.dataset.w==='gps')b.disabled=!gpsOk});
-  $('trNote').textContent=gpsOk?(trWhere==='map'?'You’ll tap the spot on the map next.':''):me?'GPS says you’re not on this hole, so tap the spot on the map.':'No GPS fix yet, so tap the spot on the map.';
-  const sb=$('trSave');sb.disabled=!selClub;sb.textContent=!selClub?'Pick a club':trWhere==='map'?`Choose spot · save ${selClub}`:`Save ${selClub}`}
+  const d=gpsOk&&st.p?R(C().yards(st.p,gpsEnd())):null;
+  $('trNote').textContent=gpsOk?(trWhere==='map'?'You’ll tap where it ended up next.':d!=null?`That’s ${d} yds from where you hit it.`:''):me?'GPS says you’re not on this hole, so tap where it ended up.':'No GPS fix yet, so tap where it ended up.';
+  const sb=$('trSave');sb.disabled=!selClub;sb.textContent=!selClub?'Pick a club':trWhere==='map'?`Tap where it ended · save ${selClub}`:`Save ${selClub}`}
 $('trackBtn').onclick=openTrack;
 $('trGrid').onclick=e=>{const b=e.target.closest('button[data-c]');if(!b)return;selClub=b.dataset.c;dispClub=selClub;renderTrack();renderDisp()};
 $('trWhere').onclick=e=>{const b=e.target.closest('button[data-w]');if(!b||b.disabled)return;trWhere=b.dataset.w;renderTrack()};
 $('trSave').onclick=async()=>{const c=selClub;if(!c)return;
-  if(trWhere==='map'){const p=await pickOnMap(`Tap where you hit the ${c} from`);if(!p){selClub=c;dispClub=c;renderTrack();openSheet('trackSheet');renderDisp();return}selClub=null;dispClub=null;logShot(c,p)}
-  else{closeSheets();selClub=null;dispClub=null;logShot(c)}renderDisp()};
-$('ballHereBtn').onclick=()=>{snap();const s=S(),o=openShot(s);if(o&&me){o.end={lat:me.lat,lon:me.lon};invalidateModels();persist();renderAll();renderScoreSheet();toast(`${esc(o.club||'Shot')} ended here · ${R(C().yards(o.pos,o.end))} yds`,{action:'Undo',icon:'undo',onAction:()=>doUndo()})}else undo.pop()};
+  if(trWhere==='map'){const p=await pickOnMap(`Tap where your ${c} ended up`);if(!p){selClub=c;dispClub=c;renderTrack();openSheet('trackSheet');renderDisp();return}selClub=null;dispClub=null;dispFrom=null;logTracked(c,p,'map')}
+  else{closeSheets();selClub=null;dispClub=null;dispFrom=null;logTracked(c,gpsEnd(),'gps')}renderDisp()};
 /* choose a point on the map: NBMap.pickPoint when available, else the next tap (measure target) */
 let pickRes=null;
 function pickOnMap(prompt){return new Promise(res=>{let done=false;const finish=p=>{if(done)return;done=true;hideBanner();pickRes=null;res(p?{lat:p.lat,lon:p.lon}:null)};
@@ -781,7 +801,7 @@ function renderDisp(){
   if(!mapOK||!NBMap.setDispersion||!course)return;const on=NBStore.pref('dispOn',true)!==false,st=stripTarget();
   const club=dispClub,m=club&&modelFor(club);
   if(!m||!st||!D()){try{NBMap.setDispersion(null)}catch(e){}return}
-  const from=st.from,tgt=measure&&measure.mode==='target'&&measure.target;
+  const from=dispFrom||st.from,tgt=measure&&measure.mode==='target'&&measure.target;
   const aim=tgt?P2(tgt):(C().yards(from,hole().center)<=m.meanDist*1.15?P2(hole().center):linePoint(from,m.meanDist)||P2(hole().center));
   let e95=null,e68=null;try{e95=D().ellipse(m,from,aim,.95);e68=D().ellipse(m,from,aim,.68)}catch(e){}
   const ax=e=>e?{lg:e.long95??e.long??e.semiLong??e.a??0,lt:e.lat95??e.lat??e.semiLat??e.b??0}:{lg:0,lt:0};const a95=ax(e95),a68=ax(e68);
@@ -813,7 +833,7 @@ function renderShotList(){
       <span class="shot-acts">
         <button class="mini-tog" data-act="ex" aria-pressed="${!!c.exclude}" aria-label="Don’t count">${ic('ban')}</button>
         <button class="mini-tog" data-act="lie" aria-pressed="${!!bad}" aria-label="Bad lie">${ic('grass')}</button>
-        <button class="mini-tog" data-act="move" aria-label="Move this shot on the map">${ic('loc')}</button>
+        <button class="mini-tog" data-act="move" aria-label="Move where it ended up">${ic('loc')}</button>${k===1&&x.pos?`<button class="mini-tog" data-act="movestart" aria-label="Move where it was hit from">${ic('target')}</button>`:''}
         <button class="mini-tog danger" data-act="del" aria-label="Delete shot">${ic('trash')}</button></span></div>`}).join('')
     :'<p class="empty-note">No shots tracked. That’s fine: just set the score.</p>';
 }
@@ -833,12 +853,13 @@ $('shotList').onclick=e=>{const b=e.target.closest('button[data-act]');if(!b)ret
     if(sh.type==='penalty'){const p=s.shots.slice(0,i).reverse().find(x=>x.type!=='penalty');if(p&&p.ctx)delete p.ctx.penalty;s.pen=penStrokes(s)}
     else{const p=s.shots[i-1];if(p&&p.end&&sh.pos&&p.end.lat===sh.pos.lat&&p.end.lon===sh.pos.lon){const nx=s.shots[i];p.end=nx&&nx.pos&&nx.type!=='penalty'?{lat:nx.pos.lat,lon:nx.pos.lon}:null}}
     invalidateModels();persist();renderAll();toast(sh.type==='penalty'?'Penalty removed':'Shot deleted',{action:'Undo',icon:'undo',onAction:()=>doUndo()})}
-  else if(act==='move'){const ref={hole:cur,id};pickOnMap(`Tap the map where you hit shot ${realShots(s).indexOf(sh)+1} from`).then(p=>{if(p)finishRelocate(p,ref)})}
+  else if(act==='move'){const ref={hole:cur,id,field:'end'};pickOnMap(`Tap where shot ${realShots(s).indexOf(sh)+1} ended up`).then(p=>{if(p)finishRelocate(p,ref)})}
+  else if(act==='movestart'){const ref={hole:cur,id};pickOnMap('Tap where you hit it from').then(p=>{if(p)finishRelocate(p,ref)})}
   renderShotList()};
 
 /* penalty / drop: the shot that went in keeps no end (unless you tap where it went in); the next shot starts at the drop */
 function addPenalty(kind,strokes){const s=S();s.shots=s.shots||[];const prev=realShots(s).slice(-1)[0];
-  if(prev&&!prev.end){prev.ctx=Object.assign({},prev.ctx,{penalty:kind==='drop'?'hazard':kind})}
+  if(prev&&!(prev.ctx&&prev.ctx.penalty)){prev.ctx=Object.assign({},prev.ctx,{penalty:kind==='drop'?'hazard':kind})}
   const on=playerOn()&&me;s.shots.push({id:'p'+Date.now(),type:'penalty',strokes,kind,pos:on?{lat:me.lat,lon:me.lon}:null,t:Date.now()});
   s.pen=penStrokes(s);invalidateModels();return prev}
 $('penBtn').onclick=()=>$('penChoices').classList.toggle('hide');
@@ -852,10 +873,11 @@ function deriveFw(n){const s=round&&round.scores[ME][n],h=hole(n);if(!s||!h||(h.
   try{const r=D().fairwayResult(tee,h);if(r)s.fw=r}catch(e){}}
 function finishRelocate(p,ref){const sh=findShot(ref);if(!sh)return;
   snap();const s=round.scores[ME][ref.hole];
-  if(ref.field==='end'){sh.end={lat:p.lat,lon:p.lon};sh.ctx=Object.assign({},sh.ctx,{endMarked:true})}
+  if(ref.field==='end'){const old=sh.end,i=s.shots.indexOf(sh),nx=s.shots[i+1];sh.end={lat:p.lat,lon:p.lon};sh.ctx=Object.assign({},sh.ctx,{endMarked:true});
+    if(nx&&nx.type!=='penalty'&&nx.pos&&old&&C().yards(nx.pos,old)<1)nx.pos={lat:p.lat,lon:p.lon,acc:null}}
   else{const i=s.shots.indexOf(sh),prev=s.shots[i-1];sh.pos={lat:p.lat,lon:p.lon,acc:null};if(prev&&prev.type!=='penalty'&&prev.club!=='Putter'&&!(prev.ctx&&prev.ctx.penalty))prev.end={lat:p.lat,lon:p.lon}}
   invalidateModels();persist();$('toast').classList.add('hide');
-  setTimeout(()=>{try{NBMap.resetMeasure()}catch(e){}},0);renderAll();toast(ref.field==='end'?'Marked where it went':'Shot moved',{action:'Undo',icon:'undo',onAction:()=>doUndo()})}
+  setTimeout(()=>{try{NBMap.resetMeasure()}catch(e){}},0);renderAll();toast(ref.field==='end'?'Moved where it ended':'Moved where it was hit from',{action:'Undo',icon:'undo',onAction:()=>doUndo()})}
 
 /* tees: pick a set (GolfKit, cached forever) and move the tee by hand */
 async function teeData(name,onProg){const id=course.id,out={holes:{}};const hs=course.holes.map(h=>h.n);let steps=1+hs.length,done=0;const tick=()=>onProg&&onProg(++done,steps);
@@ -952,7 +974,7 @@ async function renderVoiceStatus(){const el=$('voiceStatus'),dot=$('voiceDot');i
 
 /* ---------- 15. SHEETS + TOAST ---------- */
 function openSheet(id){$('shotBar').classList.add('hide');qa('.sheet').forEach(s=>s.classList.add('hide'));$('scrim').classList.remove('hide');$(id).classList.remove('hide');$(id).scrollTop=0}
-function closeSheets(){if(dispClub&&!$('trackSheet').classList.contains('hide')){dispClub=null;selClub=null;setTimeout(renderDisp,0)}qa('.sheet').forEach(s=>s.classList.add('hide'));$('scrim').classList.add('hide');if(askRes){const r=askRes;askRes=null;r(false)}}
+function closeSheets(){if(!$('trackSheet').classList.contains('hide')){dispClub=null;selClub=null;dispFrom=null;setTimeout(renderDisp,0)}qa('.sheet').forEach(s=>s.classList.add('hide'));$('scrim').classList.add('hide');if(askRes){const r=askRes;askRes=null;r(false)}}
 /* ask(): bottom-sheet confirm (HIG action sheet). Resolves true/false. Use for anything that spends money or removes data. */
 let askRes=null;
 /* o.alt adds a second choice (resolves 'alt'); body is trusted markup built from numbers/esc() only */
