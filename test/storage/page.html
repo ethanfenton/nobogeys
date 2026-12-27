@@ -1,0 +1,6 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>NBStore test</title>
+<script src="../../js/core.js" defer></script><script src="../../js/storage.js" defer></script>
+<style>body{font:14px system-ui;padding:12px}img{width:96px;height:96px;margin:2px}</style></head>
+<body><h3>NBStore test page</h3><pre id="out">loading…</pre><div id="tiles"></div>
+<script defer>addEventListener('DOMContentLoaded',async()=>{await NBStore.ready;document.getElementById('out').textContent=JSON.stringify(NBStore.migrationReport,null,1)})</script>
+</body></html>

@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="NoBogeys">
+<meta name="theme-color" content="#0A0E0C">
+<meta name="description" content="NoBogeys: golf GPS rangefinder and scorecard">
+<title>NoBogeys</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230A0E0C'/%3E%3Ccircle cx='32' cy='32' r='21' fill='none' stroke='%23D4F84A' stroke-width='4.5'/%3E%3Ccircle cx='32' cy='32' r='11.5' fill='none' stroke='%23fff' stroke-width='4.5'/%3E%3Ccircle cx='32' cy='32' r='3.8' fill='%23D4F84A'/%3E%3C/svg%3E">
+<link rel="apple-touch-icon" href="data:image/png;base64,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">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+
+<!-- ============ ICON SPRITE (24px grid, 1.75 stroke) ============ -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-chev-l" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+    <symbol id="i-chev-r" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+    <symbol id="i-chev-d" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+    <symbol id="i-flag" viewBox="0 0 24 24"><path d="M6 21V4"/><path d="M6 4.5l11 4-11 4"/><path d="M3.5 21h5"/></symbol>
+    <symbol id="i-card" viewBox="0 0 24 24"><rect x="4" y="3.5" width="16" height="17" rx="2.5"/><path d="M8 8.5h8M8 12h8M8 15.5h5"/></symbol>
+    <symbol id="i-stats" viewBox="0 0 24 24"><path d="M4 20h16"/><path d="M7 16v-4M12 16V7M17 16v-6"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11.5" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0013 0M12 18v3"/></symbol>
+    <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2.5v4M12 17.5v4M2.5 12h4M17.5 12h4"/></symbol>
+    <symbol id="i-green" viewBox="0 0 24 24"><ellipse cx="12" cy="15.5" rx="8.5" ry="4.5"/><path d="M12 15.5V4l5 2.2-5 2.2"/></symbol>
+    <symbol id="i-hole" viewBox="0 0 24 24"><path d="M9 21c-2-3-1-6 1-8s3-5 1-9"/><circle cx="11" cy="4" r="1.6"/><path d="M6.5 21h5"/></symbol>
+    <symbol id="i-club" viewBox="0 0 24 24"><path d="M15 3L8.5 17.5"/><path d="M8.5 17.5l-3 .8a1.8 1.8 0 00.4 3.5h4.3a1.5 1.5 0 001.3-2.2z"/><circle cx="17.5" cy="18.5" r="2"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 7L4.5 11.5 9 16"/><path d="M5 11.5h9a5 5 0 010 10h-2"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 15V4M7 8.5l5-5 5 5M5 20h14"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 11-2.2-5.3"/><path d="M19.5 4v4h-4"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M10 7V4.5h4V7M6.5 7l1 13h9l1-13"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L20 20"/></symbol>
+    <symbol id="i-loc" viewBox="0 0 24 24"><path d="M20 4L4 11l7 2 2 7z"/></symbol>
+    <symbol id="i-offline" viewBox="0 0 24 24"><path d="M7 18h10a4 4 0 00.5-8 6 6 0 00-11.3 1.5A3.3 3.3 0 007 18z"/><path d="M12 10.5v5M9.8 13.4l2.2 2.2 2.2-2.2"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><rect x="14" y="14" width="6" height="6" rx="1.5"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="i-arrow-l" viewBox="0 0 24 24"><path d="M19 12H5M10 7l-5 5 5 5"/></symbol>
+    <symbol id="i-arrow-r" viewBox="0 0 24 24"><path d="M5 12h14M14 7l5 5-5 5"/></symbol>
+    <symbol id="i-arrow-u" viewBox="0 0 24 24"><path d="M12 19V5M7 10l5-5 5 5"/></symbol>
+    <symbol id="i-logo" viewBox="0 0 32 32"><circle cx="16" cy="16" r="13.6" fill="none" stroke="var(--accent)" stroke-width="2.8"/><circle cx="16" cy="16" r="7.6" fill="none" stroke="currentColor" stroke-width="2.8"/><circle cx="16" cy="16" r="2.4" fill="var(--accent)"/></symbol>
+  </defs>
+</svg>
+
+<div id="app" data-view="play">
+
+<!-- ================= PLAY ================= -->
+<section id="vPlay" class="view view-play" aria-label="Play">
+  <div id="map" class="map" aria-label="Hole map. Touch and drag to measure."></div>
+  <div class="map-scrim map-scrim-top" aria-hidden="true"></div>
+  <div class="map-scrim map-scrim-bottom" aria-hidden="true"></div>
+  <div id="mapFallback" class="map-fallback hide"></div>
+
+  <header id="holebar" class="holebar glass" aria-label="Hole">
+    <button id="prevHole" class="hb-nav" aria-label="Previous hole"><svg class="ic"><use href="#i-chev-l"/></svg></button>
+    <button id="holeBtn" class="hb-main" aria-label="Choose hole">
+      <span class="hb-num num" id="hNum">–</span>
+      <span class="hb-meta">
+        <span class="hb-par" id="hPar">Par –</span>
+        <span class="hb-sub" id="hSub">No course</span>
+      </span>
+    </button>
+    <div class="hb-score" id="hbScore" aria-live="polite">
+      <span class="num hb-topar" id="tpVal">E</span>
+      <span class="hb-thru" id="tpThru">thru 0</span>
+    </div>
+    <button id="nextHole" class="hb-nav" aria-label="Next hole"><svg class="ic"><use href="#i-chev-r"/></svg></button>
+  </header>
+
+  <button id="nudge" class="nudge glass hide"></button>
+
+  <div id="measure" class="measure glass hide" aria-live="polite">
+    <div class="ms-head"><span class="ms-title"><svg class="ic"><use href="#i-target"/></svg>Target</span><button id="msClear" class="ms-clear" aria-label="Clear target"><svg class="ic"><use href="#i-x"/></svg></button></div>
+    <div class="ms-row"><span class="ms-lab" id="msFrom">From tee</span><span class="num ms-val" id="msD1">–</span></div>
+    <div class="ms-row"><span class="ms-lab">Then to pin</span><span class="num ms-val ms-val2" id="msD2">–</span></div>
+  </div>
+
+  <div class="rail" id="rail">
+    <button id="viewBtn" class="rail-btn glass" aria-label="Green view"><svg class="ic"><use href="#i-green"/></svg><span>Green</span></button>
+    <button id="tagBtn" class="rail-btn glass" aria-label="Tag a shot here"><svg class="ic"><use href="#i-club"/></svg><span>Shot</span></button>
+  </div>
+
+  <div id="rf" class="rf glass" aria-live="polite">
+    <div class="rf-row"><span class="rf-lab">Back</span><span class="num rf-sm" id="rfB">–</span></div>
+    <div class="rf-main"><span class="num rf-big" id="rfC">–</span></div>
+    <div class="rf-row"><span class="rf-lab">Front</span><span class="num rf-sm" id="rfF">–</span></div>
+    <div class="rf-note" id="rfNote"><i class="dot" id="gpsDot"></i><span id="rfNoteTxt">From tee</span></div>
+  </div>
+
+  <button id="hazBox" class="haz glass" aria-label="Hazards"></button>
+
+  <div class="actionbar" id="actionbar">
+    <button id="scoreBtn" class="score-btn">
+      <span class="sb-badge num" id="sbVal">–</span>
+      <span class="sb-txt"><span class="sb-title" id="sbTitle">Enter score</span><span class="sb-sub" id="sbSub">Hole 1</span></span>
+      <svg class="ic sb-chev" aria-hidden="true"><use href="#i-chev-d" transform="rotate(180 12 12)"/></svg>
+    </button>
+    <button id="micBtn" class="mic-btn" aria-label="Voice command"><svg class="ic"><use href="#i-mic"/></svg></button>
+  </div>
+
+  <div id="attr" class="attr">Imagery © Esri, Maxar, Earthstar Geographics · © OpenStreetMap contributors</div>
+
+  <div id="emptyPlay" class="empty hide">
+    <svg class="empty-art" viewBox="0 0 400 400" aria-hidden="true"><g fill="none" stroke="currentColor"><circle cx="200" cy="200" r="190" stroke-opacity=".10"/><circle cx="200" cy="200" r="140" stroke-opacity=".14"/><circle cx="200" cy="200" r="90" stroke-opacity=".2"/><circle cx="200" cy="200" r="40" stroke-opacity=".3"/></g><circle cx="200" cy="200" r="6" fill="var(--accent)"/></svg>
+    <div class="brand-lockup"><svg class="logo"><use href="#i-logo"/></svg><span class="wordmark">No<b>Bogeys</b></span></div>
+    <h1 class="empty-title">Your course, from the tee box</h1>
+    <p class="empty-copy">Load a course once and it lives on this phone: satellite holes, yardages and your scorecard, even with no signal.</p>
+    <button class="btn btn-primary btn-block" id="emptySetup">Find a course</button>
+    <button class="btn btn-ghost btn-block" id="emptyDemo">Try the demo course</button>
+  </div>
+</section>
+
+<!-- ================= CARD ================= -->
+<section id="vCard" class="view view-page hide" aria-label="Scorecard">
+  <header class="page-head">
+    <div><h1 class="page-title">Scorecard</h1><p class="page-sub" id="cardSub"></p></div>
+  </header>
+  <div class="kpis" id="cardKpis"></div>
+  <div class="panel sc-wrap"><table class="sc" id="cardTbl"></table></div>
+  <div class="sc-legend" aria-hidden="true">
+    <span><i class="mk mk-eagle"></i>Eagle</span><span><i class="mk mk-birdie"></i>Birdie</span><span><i class="mk mk-bogey"></i>Bogey</span><span><i class="mk mk-double"></i>Double+</span>
+  </div>
+  <div class="btn-row">
+    <button class="btn btn-primary" id="finishBtn">Finish round</button>
+    <button class="btn btn-ghost" id="newRoundBtn">New round</button>
+  </div>
+</section>
+
+<!-- ================= STATS ================= -->
+<section id="vStats" class="view view-page hide" aria-label="Stats">
+  <header class="page-head"><div><h1 class="page-title">Stats</h1><p class="page-sub" id="statsSub"></p></div></header>
+  <div class="kpis kpis-2" id="statK"></div>
+  <div class="panel"><h2 class="panel-title">Score to par, per 18</h2><svg id="trend" class="trend" role="img" aria-label="Score trend"></svg><p class="panel-note" id="trendNote"></p></div>
+  <div class="panel"><h2 class="panel-title">Scoring mix</h2><div class="mix" id="mix"></div><div class="mix-legend" id="mixLeg"></div></div>
+  <div class="panel"><h2 class="panel-title">Club distances</h2><p class="panel-note">Average of shots you tagged</p><div id="clubBars"></div></div>
+  <div class="panel"><h2 class="panel-title">Rounds</h2><div id="roundList" class="list"></div></div>
+</section>
+
+<!-- ================= SETUP ================= -->
+<section id="vSetup" class="view view-page hide" aria-label="Setup">
+  <header class="page-head">
+    <div class="brand-lockup sm"><svg class="logo"><use href="#i-logo"/></svg><span class="wordmark">No<b>Bogeys</b></span></div>
+  </header>
+
+  <h2 class="group-title">Courses on this phone</h2>
+  <div class="group" id="libList"></div>
+  <p class="group-foot" id="storageLine">Saved courses open instantly, with no download.</p>
+
+  <div class="group" id="offlineGroup">
+    <div class="cell">
+      <svg class="ic cell-ic"><use href="#i-offline"/></svg>
+      <div class="cell-main"><div class="cell-title">Satellite maps offline</div><div class="cell-sub" id="offlineSub">Save every hole's imagery for no-signal play</div>
+        <div class="progress hide" id="offlineProg"><i id="offlineBar"></i></div></div>
+      <button class="btn btn-sm btn-tonal" id="offlineBtn">Save</button>
+    </div>
+  </div>
+
+  <h2 class="group-title">Add a course</h2>
+  <div class="group">
+    <div class="cell cell-input">
+      <svg class="ic cell-ic"><use href="#i-search"/></svg>
+      <input id="cq" value="Wildhorse Golf Club Davis CA" aria-label="Search courses" enterkeyhint="search">
+      <button class="btn btn-sm btn-tonal" id="searchBtn">Search</button>
+    </div>
+    <div class="cell cell-input"><label for="teeIn" class="cell-label">Tee set</label><input id="teeIn" placeholder="Optional, e.g. White"></div>
+    <div id="results"></div>
+    <div id="loadBox" class="loadbox hide">
+      <div class="loadbox-top"><span id="loadTitle">Loading</span><span class="num" id="loadPct"></span></div>
+      <div class="progress"><i id="loadBar"></i></div>
+      <p class="cell-sub" id="loadMsg"></p>
+    </div>
+  </div>
+  <div class="group">
+    <button class="cell cell-btn" id="importBtn"><svg class="ic cell-ic"><use href="#i-up"/></svg><span class="cell-main cell-title">Import a course file</span><svg class="ic cell-chev"><use href="#i-chev-r"/></svg></button>
+    <button class="cell cell-btn" id="demoBtn"><svg class="ic cell-ic"><use href="#i-flag"/></svg><span class="cell-main cell-title">Load the demo course</span><svg class="ic cell-chev"><use href="#i-chev-r"/></svg></button>
+    <input type="file" id="importFile" accept=".json,application/json" class="hide">
+  </div>
+
+  <h2 class="group-title">You</h2>
+  <div class="group">
+    <div class="cell cell-input"><label for="pName" class="cell-label">Name</label><input id="pName" placeholder="Your name" autocomplete="given-name"></div>
+    <div class="cell cell-input"><label for="pHcp" class="cell-label">Handicap</label><input id="pHcp" inputmode="decimal" placeholder="e.g. 18.4"></div>
+    <label class="cell" for="sunToggle"><svg class="ic cell-ic"><use href="#i-sun"/></svg><span class="cell-main"><span class="cell-title">Sunlight mode</span><span class="cell-sub">High contrast for bright days</span></span>
+      <input type="checkbox" id="sunToggle" class="switch" role="switch"></label>
+  </div>
+
+  <h2 class="group-title">GolfKit</h2>
+  <div class="group">
+    <div class="cell cell-input"><label for="apiKey" class="cell-label">Key</label><input id="apiKey" type="password" autocomplete="off" placeholder="gk_live_…"></div>
+    <div class="cell cell-input"><label for="apiBase" class="cell-label">Address</label><input id="apiBase" autocomplete="off" spellcheck="false" placeholder="https://api.golfkit.dev"></div>
+  </div>
+  <p class="group-foot">Your key stays on this phone. If loading fails with a network error, run the proxy (worker.js), paste its address here and leave the key empty. Anything already downloaded is never fetched again.</p>
+
+  <h2 class="group-title">Voice</h2>
+  <div class="group"><div class="cell"><div class="cell-main cell-sub voice-help">Tap the mic and say: <b>“bogey, two putts”</b>, <b>“five”</b>, <b>“missed left”</b>, <b>“one penalty”</b>, <b>“seven iron”</b> (tags a shot where you stand), <b>“next hole”</b>, <b>“previous hole”</b>, <b>“undo”</b>.</div></div></div>
+
+  <h2 class="group-title">Data</h2>
+  <div class="group">
+    <button class="cell cell-btn" id="exportAllBtn"><svg class="ic cell-ic"><use href="#i-down"/></svg><span class="cell-main cell-title">Back up everything</span><svg class="ic cell-chev"><use href="#i-chev-r"/></svg></button>
+    <button class="cell cell-btn" id="importAllBtn"><svg class="ic cell-ic"><use href="#i-up"/></svg><span class="cell-main cell-title">Restore a backup</span><svg class="ic cell-chev"><use href="#i-chev-r"/></svg></button>
+    <input type="file" id="importAllFile" accept=".json,application/json" class="hide">
+  </div>
+  <p class="group-foot">Imagery © Esri, Maxar, Earthstar Geographics. Course shapes © OpenStreetMap contributors via GolfKit.</p>
+</section>
+
+<!-- ================= TAB BAR ================= -->
+<nav id="tabs" class="tabbar" aria-label="Sections">
+  <button data-v="play" aria-current="page"><svg class="ic"><use href="#i-flag"/></svg><span>Play</span></button>
+  <button data-v="card"><svg class="ic"><use href="#i-card"/></svg><span>Card</span></button>
+  <button data-v="stats"><svg class="ic"><use href="#i-stats"/></svg><span>Stats</span></button>
+  <button data-v="setup"><svg class="ic"><use href="#i-gear"/></svg><span>Setup</span></button>
+</nav>
+</div>
+
+<!-- ================= SHEETS ================= -->
+<div id="scrim" class="scrim hide"></div>
+
+<div id="scoreSheet" class="sheet hide" role="dialog" aria-modal="true" aria-labelledby="ssTitle">
+  <div class="sheet-grip" aria-hidden="true"></div>
+  <div class="ss-head" id="ssHead">
+    <button class="icon-btn" id="ssPrev" aria-label="Previous hole"><svg class="ic"><use href="#i-chev-l"/></svg></button>
+    <div class="ss-title-wrap"><div class="ss-title" id="ssTitle">Hole 1</div><div class="ss-sub" id="ssSub">Par 4</div></div>
+    <button class="icon-btn" id="ssNext" aria-label="Next hole"><svg class="ic"><use href="#i-chev-r"/></svg></button>
+  </div>
+  <div class="ss-block">
+    <div class="ss-lab"><span>Score</span><span class="ss-name" id="ssName"></span></div>
+    <div class="chips chips-score" id="ssScore" role="radiogroup" aria-label="Score"></div>
+  </div>
+  <div class="ss-block">
+    <div class="ss-lab"><span>Putts</span></div>
+    <div class="chips chips-putts" id="ssPutts" role="radiogroup" aria-label="Putts"></div>
+  </div>
+  <div class="ss-split">
+    <div class="ss-block" id="ssFwBlock">
+      <div class="ss-lab"><span>Fairway</span></div>
+      <div class="seg" id="ssFw" role="radiogroup" aria-label="Fairway">
+        <button data-fw="left" aria-label="Missed left"><svg class="ic"><use href="#i-arrow-l"/></svg></button>
+        <button data-fw="hit" aria-label="Hit fairway"><svg class="ic"><use href="#i-arrow-u"/></svg></button>
+        <button data-fw="right" aria-label="Missed right"><svg class="ic"><use href="#i-arrow-r"/></svg></button>
+      </div>
+    </div>
+    <div class="ss-block">
+      <div class="ss-lab"><span>Penalties</span></div>
+      <div class="stepper" id="ssPen">
+        <button id="penMinus" aria-label="One less penalty"><svg class="ic"><use href="#i-minus"/></svg></button>
+        <span class="num" id="penVal">0</span>
+        <button id="penPlus" aria-label="One more penalty"><svg class="ic"><use href="#i-plus"/></svg></button>
+      </div>
+    </div>
+  </div>
+  <div class="ss-shots" id="ssShots"></div>
+  <div class="ss-foot">
+    <button class="btn btn-icon btn-tonal" id="ssMic" aria-label="Voice command"><svg class="ic"><use href="#i-mic"/></svg></button>
+    <button class="btn btn-primary btn-grow" id="ssDone">Next hole</button>
+  </div>
+</div>
+
+<div id="holeSheet" class="sheet hide" role="dialog" aria-modal="true" aria-label="Choose hole">
+  <div class="sheet-grip" aria-hidden="true"></div>
+  <div class="sheet-head"><h2 class="sheet-title">Go to hole</h2><button class="icon-btn" data-close aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div>
+  <div class="hole-grid" id="holeGrid"></div>
+</div>
+
+<div id="clubSheet" class="sheet hide" role="dialog" aria-modal="true" aria-label="Tag shot">
+  <div class="sheet-grip" aria-hidden="true"></div>
+  <div class="sheet-head"><div><h2 class="sheet-title">Tag a shot</h2><p class="sheet-sub" id="clubSub">Marks where you're standing</p></div><button class="icon-btn" data-close aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div>
+  <div class="club-grid" id="clubGrid"></div>
+  <div class="ss-shots" id="clubShots"></div>
+</div>
+
+<div id="hazSheet" class="sheet hide" role="dialog" aria-modal="true" aria-label="Hazards">
+  <div class="sheet-grip" aria-hidden="true"></div>
+  <div class="sheet-head"><div><h2 class="sheet-title">Hazards</h2><p class="sheet-sub" id="hazSub"></p></div><button class="icon-btn" data-close aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div>
+  <div class="haz-list" id="hazList"></div>
+</div>
+
+<div id="sumSheet" class="sheet hide" role="dialog" aria-modal="true" aria-label="Round summary">
+  <div class="sheet-grip" aria-hidden="true"></div>
+  <div class="sheet-head"><div><h2 class="sheet-title">Round saved</h2><p class="sheet-sub" id="sumSub"></p></div><button class="icon-btn" data-close aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div>
+  <div class="sum-hero"><span class="num sum-score" id="sumScore">–</span><span class="sum-topar num" id="sumToPar"></span></div>
+  <div class="kpis" id="sumKpis"></div>
+  <div class="mix" id="sumMix"></div><div class="mix-legend" id="sumLeg"></div>
+  <div class="btn-row"><button class="btn btn-primary" id="sumNew">New round</button><button class="btn btn-ghost" data-close>Keep viewing</button></div>
+</div>
+
+<div id="voice" class="voice hide" aria-live="assertive"><div class="voice-ring"><svg class="ic"><use href="#i-mic"/></svg></div><div class="voice-txt" id="voiceTxt">Listening…</div></div>
+<div id="toast" class="toast hide" role="status"><span id="toastTxt"></span><button id="toastAct" class="toast-act hide"></button></div>
+
+<script defer src="js/core.js"></script>
+<script defer src="js/storage.js"></script>
+<script defer src="js/map.js"></script>
+<script defer src="js/app.js"></script>
+</body>
+</html>

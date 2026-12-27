@@ -1,0 +1,12 @@
+{
+  "name": "nobogeys",
+  "private": true,
+  "description": "NoBogeys golf GPS + scorecard. Static site; this file only lists Netlify Function dependencies.",
+  "engines": { "node": ">=18" },
+  "dependencies": {
+    "@netlify/blobs": "10.7.8"
+  },
+  "scripts": {
+    "test:voice": "node --test test/voice/*.test.mjs"
+  }
+}

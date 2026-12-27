@@ -1,0 +1,25 @@
+# NoBogeys — Netlify config. Static site at the repo root (no build step); server code in netlify/functions/.
+[build]
+  # No bundler: just copy the app files into dist/ so tests, docs and node_modules are never published.
+  command = "rm -rf dist && mkdir -p dist && cp -r index.html css js icons sw.js manifest.webmanifest dist/"
+  publish = "dist"
+  functions = "netlify/functions"
+
+[functions]
+  node_bundler = "esbuild"
+
+# The voice endpoint is configured inside netlify/functions/voice.mjs (export const config: path /api/voice + rateLimit).
+# Required env vars (Site configuration → Environment variables, scope: Functions):
+#   NOBOGEYS_ANTHROPIC_KEY   secret, Anthropic API key (never in the repo or the browser)
+#   NOBOGEYS_MODEL           optional, default claude-haiku-4-5-20251001 (falls back to claude-haiku-5-5)
+
+[[headers]]
+  for = "/api/*"
+  [headers.values]
+    Cache-Control = "no-store"
+    X-Content-Type-Options = "nosniff"
+
+[[headers]]
+  for = "/sw.js"
+  [headers.values]
+    Cache-Control = "no-cache"
