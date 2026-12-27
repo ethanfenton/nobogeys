@@ -1,7 +1,7 @@
 import asyncio, sys, json
 sys.path.insert(0, '/home/claude/nobogeys/test')
 from harness import open_app
-from run import drag
+from run import drag, touch
 OUT = '/home/claude/nobogeys/test/shots/map'
 JS = """([n, frac, club, yds, l95, w95, src, theme, dots])=>{
   const h=course.holes[n-1]; NBMap.showHole(h);
@@ -24,7 +24,7 @@ async def main():
         # approach: from 250 yds along hole 2
         await page.evaluate("()=>{const h=course.holes[1],t=h.tee,c=h.center;window.fromPt={lat:t.lat+(c.lat-t.lat)*.6,lon:t.lon+(c.lon-t.lon)*.6}}")
         await page.evaluate(JS, [2, 0, '8 iron', 145, 12, 9, 'blend', None, True]); await page.wait_for_timeout(900)
-        await drag(page, cdp, (200, 600), (205, 520))
+        await touch(cdp, 'touchStart', [(205, 520)]); await touch(cdp, 'touchEnd', []); await page.wait_for_timeout(150)
         await page.screenshot(path=f'{OUT}/disp_approach_target.png')
         m = await page.evaluate('NBMap.measure()'); print('aim', m['aim'] is not None, m['mode'])
         await page.evaluate('NBMap.setDispersion(null);NBMap.setShotDots(null)'); await page.wait_for_timeout(100)

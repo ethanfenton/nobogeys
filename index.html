@@ -85,7 +85,7 @@
   </header>
 
   <button id="nudge" class="nudge glass hide"></button>
-  <div id="hint" class="hint hide" aria-hidden="true"><svg class="ic"><use href="#i-target"/></svg>Drag on the map to measure</div>
+  <div id="hint" class="hint hide" aria-hidden="true"><svg class="ic"><use href="#i-target"/></svg>Tap the map to measure</div>
   <div id="banner" class="banner hide" role="status"><span id="bannerTxt"></span><button id="bannerX" class="toast-act">Cancel</button></div>
   <div class="rail" id="rail">
     <button id="resetBtn" class="rail-btn glass rail-reset hide" aria-label="Reset measurement"><svg class="ic"><use href="#i-x"/></svg><span>Clear</span></button>
@@ -93,15 +93,8 @@
 
   <div class="dock" id="dock">
     <div id="attr" class="attr">Imagery © Esri, Maxar, Earthstar Geographics · © OpenStreetMap contributors</div>
-    <div class="dock-row clubstrip" id="clubStrip" aria-label="Choose a club">
-      <button id="dispToggle" class="disp-tog glass" aria-pressed="true" aria-label="Show dispersion"><svg class="ic"><use href="#i-eye"/></svg><span>Dispersion</span></button>
-      <div class="club-chips" id="clubChips"></div>
-    </div>
-    <div class="dock-row confirm-row hide" id="confirmRow">
-      <button id="selCancel" class="sel-x glass" aria-label="Cancel club"><svg class="ic"><use href="#i-x"/></svg></button>
-      <button id="selGo" class="btn btn-primary btn-grow sel-go"><svg class="ic"><use href="#i-club"/></svg><span id="selTxt">Hit from here</span></button>
-    </div>
     <div class="dock-row actionbar" id="actionbar">
+      <button id="trackBtn" class="track-btn glass" aria-label="Track a shot"><svg class="ic"><use href="#i-club"/></svg><span>Track shot</span></button>
       <button id="scoreBtn" class="score-btn">
         <span class="sb-badge num" id="sbVal">–</span>
         <span class="sb-txt"><span class="sb-title" id="sbTitle">Hole</span><span class="sb-sub" id="sbSub"></span></span>
@@ -199,6 +192,8 @@
     <div class="cell cell-input"><label for="pName" class="cell-label">Name</label><input id="pName" placeholder="Your name" autocomplete="given-name"></div>
     <div class="cell cell-input"><label for="pHcp" class="cell-label">Handicap</label><input id="pHcp" inputmode="decimal" placeholder="e.g. 18.4"></div>
     <button class="cell cell-btn" id="bagBtn"><svg class="ic cell-ic"><use href="#i-club"/></svg><span class="cell-main"><span class="cell-title">My bag</span><span class="cell-sub" id="bagSub">Distance per club, for dispersion and club suggestions</span></span><svg class="ic cell-chev"><use href="#i-chev-r"/></svg></button>
+    <label class="cell" for="dispToggleSet"><svg class="ic cell-ic"><use href="#i-eye"/></svg><span class="cell-main"><span class="cell-title">Show dispersion on map</span><span class="cell-sub">While you pick a club to track</span></span>
+      <input type="checkbox" id="dispToggleSet" class="switch" role="switch"></label>
     <label class="cell" for="sunToggle"><svg class="ic cell-ic"><use href="#i-sun"/></svg><span class="cell-main"><span class="cell-title">Sunlight mode</span><span class="cell-sub">High contrast for bright days</span></span>
       <input type="checkbox" id="sunToggle" class="switch" role="switch"></label>
   </div>
@@ -265,6 +260,7 @@
   <div class="ss-lab ss-shots-lab"><span>Shots</span><span class="ss-hint" id="ssShotHint"></span></div>
   <div class="shot-list" id="shotList"></div>
   <div class="pen-wrap">
+    <button class="btn btn-sm pen-btn hide" id="ballHereBtn"><svg class="ic"><use href="#i-ball"/></svg>Ball here</button>
     <button class="btn btn-sm pen-btn" id="penBtn"><svg class="ic"><use href="#i-warn"/></svg>Penalty / drop</button>
     <div class="pen-choices hide" id="penChoices">
       <button data-k="hazard" data-n="1">Hazard <b>+1</b></button><button data-k="ob" data-n="1">OB / lost <b>+1</b></button><button data-k="unplayable" data-n="1">Unplayable <b>+1</b></button><button data-k="ob" data-n="2">Drop <b>+2</b></button>
@@ -325,6 +321,19 @@
   <div class="group bag-group"><div class="cell cell-input"><label for="bagHcp" class="cell-label">Handicap</label><input id="bagHcp" inputmode="decimal" placeholder="e.g. 18.4"></div></div>
   <div class="group bag-group" id="bagList"></div>
   <button class="btn btn-ghost btn-block" id="bagReset">Reset to typical for my handicap</button>
+</div>
+
+<div id="trackSheet" class="sheet hide" role="dialog" aria-modal="true" aria-labelledby="trTitle">
+  <div class="sheet-grip" aria-hidden="true"></div>
+  <div class="sheet-head"><div><h2 class="sheet-title" id="trTitle">Track a shot</h2><p class="sheet-sub" id="trSub">Which club did you hit?</p></div><button class="icon-btn" data-close aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div>
+  <div class="club-grid" id="trGrid"></div>
+  <div class="ss-lab"><span>Hit from</span></div>
+  <div class="seg tr-where" id="trWhere" role="radiogroup" aria-label="Where it was hit from">
+    <button data-w="gps" aria-checked="true"><svg class="ic"><use href="#i-loc"/></svg>Here (GPS)</button>
+    <button data-w="map" aria-checked="false"><svg class="ic"><use href="#i-target"/></svg>Tap on map</button>
+  </div>
+  <p class="tr-note" id="trNote"></p>
+  <button class="btn btn-primary btn-block" id="trSave" disabled>Pick a club</button>
 </div>
 
 <div id="teeSheet" class="sheet hide" role="dialog" aria-modal="true" aria-labelledby="teeTitle">

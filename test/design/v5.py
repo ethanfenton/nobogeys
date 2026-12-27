@@ -27,14 +27,14 @@ async def main():
         if await page.locator('#toast').is_visible(): await page.click('#toastTxt')
         st = lambda n=5: page.evaluate(f"JSON.parse(JSON.stringify(NBApp.state.round.scores.me['{n}']||{{}}))")
         # tee shot, walk, penalty, drop, next shot
-        await page.click('#clubChips .club-chip.is-sug'); await page.click('#selGo'); await page.wait_for_timeout(200)
+        await page.click('#trackBtn'); await page.click('#trGrid button.is-sug'); await page.click('#trSave'); await page.wait_for_timeout(200)
         la, lo = gps_for(('hole', 5, 200)); await page.context.set_geolocation({'latitude': la + .0006, 'longitude': lo, 'accuracy': 4}); await page.wait_for_timeout(1000)
         await page.click('#scoreBtn'); await page.click('#penBtn'); await page.wait_for_timeout(100)
         await page.screenshot(path=f'{OUT}/penalty_choices.png')
         await page.click('#penChoices [data-k=hazard]'); await page.wait_for_timeout(300)
         s = await st(); res.append(ok(s['shots'][0]['ctx'].get('penalty') == 'hazard' and s['shots'][0]['end'] is None and s['shots'][1]['type'] == 'penalty', 'penalty marks tee shot, no end at drop'))
         await page.evaluate("NBApp.closeSheets()")
-        await page.click('#clubChips .club-chip:not(.is-ball):not(.is-more) >> nth=0'); await page.click('#selGo'); await page.wait_for_timeout(200)
+        await page.click('#trackBtn'); await page.click('#trGrid button >> nth=0'); await page.click('#trSave'); await page.wait_for_timeout(200)
         s = await st(); res.append(ok(s['shots'][0]['end'] is None, 'next shot after drop does not close the penalised shot'))
         await page.click('#scoreBtn'); await page.wait_for_timeout(200)
         v = await page.text_content('#scVal'); res.append(ok(v.strip() == '3', f'suggested score = 2 shots + 1 penalty (putts not yet): {v}'))
@@ -43,9 +43,9 @@ async def main():
         await page.click('#ssDone'); s = await st(5); res.append(ok(s['score'] == 5 and s['pen'] == 1, f"saved suggested score with penalty: {s['score']} pen {s['pen']}"))
         # fairway derivation on hole 6: tee shot, walk down the line, next shot
         await page.evaluate("NBApp.go(6)"); la, lo = gps_for(('hole', 6, 1)); await page.context.set_geolocation({'latitude': la, 'longitude': lo, 'accuracy': 4}); await page.wait_for_timeout(900)
-        await page.click('#clubChips .club-chip:not(.is-ball):not(.is-more) >> nth=0'); await page.click('#selGo')
+        await page.click('#trackBtn'); await page.click('#trGrid button >> nth=0'); await page.click('#trSave')
         la, lo = gps_for(('hole', 6, 230)); await page.context.set_geolocation({'latitude': la, 'longitude': lo, 'accuracy': 4}); await page.wait_for_timeout(900)
-        await page.click('#clubChips .club-chip:not(.is-ball):not(.is-more) >> nth=0'); await page.click('#selGo'); await page.wait_for_timeout(200)
+        await page.click('#trackBtn'); await page.click('#trGrid button >> nth=0'); await page.click('#trSave'); await page.wait_for_timeout(200)
         s = await st(6); res.append(ok(s.get('fw') in ('hit', 'left', 'right'), f"fairway derived from tracked tee shot: {s.get('fw')}"))
         # tees: pick White (mock GolfKit), yards change
         await page.evaluate("NBApp.go(4)"); await page.evaluate("document.getElementById('apiKey').value='gk_test'")
@@ -91,6 +91,29 @@ async def main():
         await page.evaluate("NBApp.closeSheets()"); await page.wait_for_timeout(300)
         await page.screenshot(path=f'{OUT}/play_after.png')
         res.append(ok(errors == [], f'no errors: {errors}'))
+    # track shot from a map tap (no GPS on the hole), and the "tap to measure" hint
+    async with open_app(seed_old=True) as (page, _, errors):
+        await stubify(page); await page.evaluate("NBApp.closeSheets()"); await page.evaluate("NBApp.go(3)"); await page.wait_for_timeout(500)
+        if await page.locator('#toast').is_visible(): await page.click('#toastTxt')
+        hint = await page.text_content('#hint'); res.append(ok('Tap the map' in hint, f'hint text: {hint.strip()}'))
+        await page.click('#trackBtn'); await page.wait_for_timeout(200)
+        dis = await page.get_attribute('#trWhere [data-w=gps]', 'disabled'); res.append(ok(dis is not None, 'Here (GPS) disabled when not on the hole'))
+        await page.click('#trGrid button >> nth=2'); await page.screenshot(path=f'{OUT}/track_sheet_map.png')
+        await page.click('#trSave'); await page.wait_for_timeout(300); await page.screenshot(path=f'{OUT}/track_pick_banner.png')
+        res.append(ok(await page.is_visible('#banner'), 'pick banner shown'))
+        await page.mouse.click(200, 520); await page.wait_for_timeout(500)
+        s = await page.evaluate("JSON.parse(JSON.stringify(NBApp.state.round.scores.me['3']||{}))")
+        sh = (s.get('shots') or [{}])[-1]; res.append(ok(bool(sh.get('pos')) and sh.get('posSource') == 'map', f"shot saved at tapped spot: {bool(sh.get('pos'))} {sh.get('posSource')}"))
+        res.append(ok(not await page.is_visible('#banner'), 'banner cleared'))
+        await page.screenshot(path=f'{OUT}/after_map_track.png')
+        res.append(ok(errors == [], f'no errors (map track): {errors}'))
+    # iOS standalone viewport gap: layout viewport 63px shorter than the screen
+    async with open_app(seed_old=True, width=393, height=789) as (page, _, errors):
+        await page.add_init_script("Object.defineProperty(navigator,'standalone',{get:()=>true});Object.defineProperty(screen,'height',{get:()=>852});Object.defineProperty(screen,'width',{get:()=>393})")
+        await stubify(page); await page.reload(); await page.wait_for_timeout(1200)
+        b = await page.evaluate("[getComputedStyle(document.querySelector('.tabbar')).bottom,getComputedStyle(document.documentElement).getPropertyValue('--gapb').trim(),document.getElementById('app').getBoundingClientRect().bottom]")
+        res.append(ok(b[0] == '-63px' and b[1] == '63px' and round(b[2]) == 852, f'standalone gap covered: tabbar bottom {b[0]}, app bottom {b[2]}'))
+        res.append(ok(errors == [], f'no errors (standalone): {errors}'))
     # offline: no cached tee data
     async with open_app(seed_old=True) as (page, _, errors):
         await page.route('**/v1/tools/*', lambda r: r.abort())

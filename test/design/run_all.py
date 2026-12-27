@@ -12,8 +12,8 @@ async def drag(page, x0, y0, x1, y1, steps=8):
 
 async def main(which):
     allerr = []
-    W, H = (375, 667) if 'se' in which else (430, 932) if 'max' in which else (390, 844)
-    sfx = '_se' if 'se' in which else '_max' if 'max' in which else ''
+    W, H = (375, 667) if 'se' in which else (430, 932) if 'max' in which else (393, 852) if 'pro' in which else (390, 844)
+    sfx = '_se' if 'se' in which else '_max' if 'max' in which else '_pro' if 'pro' in which else ''
     safe = 'se' not in which
     async with open_app(seed_old=True, gps=('hole', 4, 160), width=W, height=H) as (page, _, errors):
         await stubify(page)
@@ -35,7 +35,7 @@ async def main(which):
         await page.click('#prevHole'); await page.wait_for_timeout(300)
         await shot(page, 'play_back_to_4' + sfx)
         await page.click('#holeBtn'); await shot(page, 'hole_grid' + sfx); await page.evaluate("NBApp.closeSheets()")
-        await page.click('#clubChips .club-chip:not(.is-more) >> nth=0'); await shot(page, 'club_confirm' + sfx); await page.click('#selGo')
+        await page.click('#trackBtn'); await page.click('#trGrid button >> nth=0'); await shot(page, 'track_sheet' + sfx); await page.click('#trSave')
         await shot(page, 'toast_club' + sfx)
         await page.click('#tabs [data-v=card]'); await shot(page, 'card' + sfx)
         await page.click('#finishBtn'); await page.wait_for_timeout(300)

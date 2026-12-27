@@ -686,3 +686,44 @@ small.sc-birdie,small.sc-eagle{color:var(--accent)}small.sc-double{color:var(--b
   .shotbar{bottom:calc(var(--tab-h) + var(--sab) + 114px)}
   .step-val .num{font-size:38px}.step-ctl button{width:44px;height:44px}.step-ctl{grid-template-columns:44px 1fr 44px}
 }
+
+/* ---------- 10. v6: no wasted space, one bottom row, Track shot sheet ---------- */
+:root{--gapb:0px}
+html,body{min-height:100%;min-height:-webkit-fill-available}
+#app{top:0;left:0;right:0;bottom:calc(-1 * var(--gapb))}          /* covers the iOS standalone gap under the viewport */
+.tabbar{bottom:calc(-1 * var(--gapb));height:calc(var(--tab-h) + var(--sab) + var(--gapb));padding-bottom:calc(var(--sab) + var(--gapb))}
+.sheet{bottom:calc(-1 * var(--gapb));padding-bottom:calc(var(--sab) + var(--gapb) + 16px)}
+.scrim{bottom:calc(-1 * var(--gapb))}
+:root{--tab-h:50px}
+.tabbar button .ic{width:23px;height:23px}
+.holebar{top:calc(var(--sat) + 4px);height:62px}
+.hb-num{font-size:36px}.hb-yds{font-size:46px}.hb-from{margin-top:1px}
+.map-scrim-top{height:calc(var(--sat) + 90px);background:linear-gradient(rgba(0,0,0,.5),rgba(0,0,0,0))}
+.rail{top:calc(var(--sat) + 74px)}
+.dock{bottom:calc(var(--tab-h) + var(--sab) + 6px);gap:4px}
+.dock .actionbar{height:52px}
+.track-btn{flex:none;display:flex;align-items:center;gap:7px;height:52px;padding:0 14px;border-radius:16px;font-size:15px;font-weight:700;color:var(--glass-ink)}
+.track-btn .ic{width:21px;height:21px}
+.dock .actionbar .score-btn{height:52px;padding:0 10px 0 6px;gap:9px}
+.dock .actionbar .sb-badge{width:38px;height:38px;font-size:22px;border-radius:12px}
+.dock .actionbar .sb-title{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dock .actionbar .sb-sub{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dock .actionbar .sb-chev{display:none}
+.dock .mic-btn{width:52px;height:52px}
+.dock .attr{margin:0 0 -2px}
+.shotbar{bottom:calc(var(--tab-h) + var(--sab) + 76px)}
+.nudge{bottom:calc(var(--tab-h) + var(--sab) + 76px)}
+.tr-where{margin-bottom:6px}
+.tr-where button{display:flex;align-items:center;justify-content:center;gap:6px;font-weight:650;font-size:14.5px;color:var(--ink-2)}
+.tr-where button .ic{width:17px;height:17px}
+.tr-where button[disabled]{opacity:.4}
+.tr-note{font-size:12.5px;color:var(--ink-3);margin:2px 2px 12px;min-height:16px}
+#trGrid{margin-bottom:14px}
+#trackSheet .club-grid button.is-on{background:var(--accent);color:var(--accent-ink)}
+#trackSheet .club-grid button.is-on small{color:var(--accent-ink)}
+.pen-wrap{display:flex;flex-wrap:wrap;gap:8px}
+.pen-wrap .pen-choices{flex-basis:100%}
+#ballHereBtn .ic{color:var(--info)}
+@media (max-height:700px){.holebar{height:58px}.hb-yds{font-size:42px}.track-btn{padding:0 12px;font-size:14px}}
+@media (max-width:380px){.track-btn{padding:0 12px;font-size:14px}}
+.tr-where{grid-template-columns:1fr 1fr}

@@ -9,7 +9,8 @@
   const BASE = 19;          // world-pixel units of the layer/transform; tiles of any zoom are scaled into it
   // tile sharpness targets. Hole overview: >= 1.1 tile px per CSS px (z18 on most full holes, z19 on par 3s);
   // green view / zoomed in: >= 0.85 tile px per device px (z19 on phones). Never more than the screen can show.
-  const Q_HOLE_CSS = 1.1, Q_DETAIL = 0.85;
+  const Q_HOLE_CSS = 1.1, Q_DETAIL = 1.0;
+  const CORRIDOR_YDS = 35, OUTSIDE_DROP = 2, UNDER_DROP = 4;  // HD only near the hole; 2 zooms lower elsewhere
   const HOLD_ME = 300;
   const PLAYER_RANGE = 650, HIT = 28, TOUCH_LIFT = 40;
   const D = { padTop: 110, padBottom: 40, padSide: 18 };
@@ -80,7 +81,7 @@
     const mx = (minx + maxx) / 2, my = (miny + maxy) / 2;                     // rotated-space center → world
     const wx = c * mx + s * my, wy = -s * mx + c * my;
     const cssPerM = sc * ppm0;
-    const tz = chooseZ(cssPerM, dpr, lat, mode === 'green');
+    const tz = chooseZ(cssPerM, dpr, lat, true);   // HD: >= 1 tile px per device px (capped at 19)
     const z = BASE, f = 2 ** (z - z0);
     return { z, tz, theta, s: sc / f, cx: wx * f, cy: wy * f, sx: pads.padSide + aw / 2, sy: pads.padTop + ah / 2, cssPerM, lat };
   }
@@ -114,8 +115,11 @@
 
   /* ---------- styles ---------- */
   const CSS = `
-.nbm{position:absolute;inset:0;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
-  background:#141a14 radial-gradient(120% 80% at 50% 40%,#1d261c 0%,#121712 70%);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","Inter",system-ui,sans-serif;cursor:crosshair}
+.nbm{position:absolute;inset:0;overflow:hidden;touch-action:none;overscroll-behavior:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
+  background:#141a14 radial-gradient(120% 80% at 50% 40%,#1d261c 0%,#121712 70%);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","Inter",system-ui,sans-serif;cursor:grab}
+.nbm-pickb{position:absolute;left:50%;transform:translateX(-50%);padding:7px 14px;border-radius:999px;background:rgba(12,16,14,.82);color:#fff;font-size:13.5px;font-weight:650;
+  box-shadow:0 3px 12px rgba(0,0,0,.35),inset 0 0 0 1px rgba(212,248,74,.5);pointer-events:none;white-space:nowrap;z-index:2}
+.nbm.nbm-picking{cursor:crosshair}
 .nbm-canvas{position:absolute;left:0;top:0;display:block;pointer-events:none}
 .nbm-shade{position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,rgba(0,0,0,.38) 0,rgba(0,0,0,0) 150px,rgba(0,0,0,0) calc(100% - 90px),rgba(0,0,0,.30) 100%)}
 .nbm-svg{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible;pointer-events:none}
@@ -141,7 +145,7 @@
   const el = (tag, cls, parent) => { const e = document.createElement(tag); if (cls) e.className = cls; if (parent) parent.appendChild(e); return e; };
 
   /* ---------- state ---------- */
-  let root, canvas, ctx, cdpr = 1, svg, pills = [], attr, msg, opts = {}, ro;
+  let pickBanner, root, canvas, ctx, cdpr = 1, svg, pills = [], attr, msg, opts = {}, ro;
   let hole = null, G = null, V = null, fitV = null, greenV = null, mode = 'hole', T = null;
   let holeToken = 0;
   let player = null, shots = [];
@@ -189,21 +193,22 @@
     pills = [0, 1, 2].map(() => { const p = el('div', 'nbm-pill hide', root); p.innerHTML = '<svg class="nbm-flag" viewBox="0 0 11 14" aria-hidden="true"><path d="M1.5 13.5V1" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/><path d="M2 1.2c2.6-1 4.6.9 7.6 0v5.2c-3 .9-5-1-7.6 0z" fill="#ff3b30"/></svg><span></span><small>y</small>'; return p; });
     attr = el('div', 'nbm-attr', root); attr.textContent = 'Imagery © Esri, Maxar, Earthstar Geographics · © OpenStreetMap contributors';
     msg = el('div', 'nbm-msg', root); msg.style.display = 'none';
+    pickBanner = el('div', 'nbm-pickb', root); pickBanner.style.display = 'none';
     root.addEventListener('pointerdown', onDown);
     root.addEventListener('pointermove', onMove);
     root.addEventListener('pointerup', onUp);
     root.addEventListener('pointercancel', onUp);
     root.addEventListener('contextmenu', e => e.preventDefault());
     root.addEventListener('wheel', onWheel, { passive: false });
-    ['touchstart', 'touchmove', 'gesturestart', 'gesturechange'].forEach(t => root.addEventListener(t, e => e.preventDefault(), { passive: false }));
+    ['touchstart', 'touchmove', 'gesturestart', 'gesturechange', 'gestureend', 'dblclick'].forEach(t => root.addEventListener(t, e => e.preventDefault(), { passive: false }));
     if (window.ResizeObserver) { let lw = 0, lh = 0; ro = new ResizeObserver(() => { if (W() !== lw || H() !== lh) { lw = W(); lh = H(); if (hole) redraw(); } }); ro.observe(root); }
     if (hole) showHole(hole);
   }
 
   /* ---------- tiles: one screen-sized <canvas>, LRU image cache ----------
      (A DOM layer of <img> tiles with a CSS transform made iOS back a huge composited layer and get the tab killed.) */
-  const TILE_CAP = 120;      // max detail tiles for one view (step down a zoom above this)
-  const CACHE_CAP = 160;     // max decoded tile images held
+  const TILE_CAP = 160;      // max HD corridor tiles for one view (step down a zoom above this)
+  const CACHE_CAP = 260;     // max decoded tile images held (~68 MB at 256x256x4)
   const QMAX = 8;            // concurrent downloads
   const cache = new Map();   // 'z/x/y' -> {z,x,y,img,state:'queued'|'loading'|'ok'}, Map order = LRU (oldest first)
   let queue = [], inflight = 0, wanted = new Set(), want = { dz: 0, uz: 0 }, tilesDirty = false, reqTimer = 0;
@@ -211,8 +216,7 @@
   function sizeCanvas() {
     if (!canvas) return;
     const w = W(), h = H(); let d = dpr();
-    if (w * h * d * d > 4e6) d = Math.min(d, 2);
-    if (w * h * d * d > 4e6) d = Math.sqrt(4e6 / Math.max(1, w * h));
+    if (w * h * d * d > 5e6) d = Math.sqrt(5e6 / Math.max(1, w * h));   // full device resolution, capped at ~5M px
     cdpr = d;
     const bw = Math.max(1, Math.round(w * d)), bh = Math.max(1, Math.round(h * d));
     if (canvas.width !== bw || canvas.height !== bh) { canvas.width = bw; canvas.height = bh; }
@@ -224,29 +228,61 @@
   function resetTiles() { holeToken++; queue = []; wanted = new Set(); for (const [k, e] of cache) if (e.state === 'queued') cache.delete(k); }
   function detailZ(v) {
     const cssPerM = v.s * pxPerMeter(v.z, v.lat), zoomed = fitV && v.s > fitV.s * 1.25;
-    return chooseZ(cssPerM, dpr(), v.lat, mode === 'green' || zoomed, opts.maxZoom);
+    void zoomed; return chooseZ(cssPerM, dpr(), v.lat, true, opts.maxZoom);
   }
-  /* detail tiles for view v at zoom z, stepping down a zoom while the view would need more than TILE_CAP tiles */
-  function capped(v, w, h, m, z) {
-    let list = tilesFor(v, w, h, m, z);
-    while ((list.length > TILE_CAP || !list.length) && z > MINZ) { z--; list = tilesFor(v, w, h, m, z); }
-    return list;
+  /* hole corridor: tiles (at zoom z) within ~35 yds of the tee, hole line, fairway, green, bunkers and water */
+  const corrMemo = new WeakMap();
+  function corridor(h, z) {
+    if (!h) return null;
+    let byZ = corrMemo.get(h); if (!byZ) { byZ = {}; corrMemo.set(h, byZ); }
+    if (byZ[z]) return byZ[z];
+    const g = geom(h), lat = (g.pin || g.tee || g.all[0] || { lat: 0 }).lat, set = new Set();
+    const buf = CORRIDOR_YDS * 0.9144 * pxPerMeter(z, lat), step = Math.max(8, Math.min(buf, 128));
+    const mark = (x, y) => { for (let i = Math.floor((x - buf) / 256); i <= Math.floor((x + buf) / 256); i++) for (let j = Math.floor((y - buf) / 256); j <= Math.floor((y + buf) / 256); j++) set.add(i + '/' + j); };
+    const path = (pts, closed) => {
+      const P = pts.filter(ok).map(p => wpx(p, z)); if (!P.length) return;
+      if (closed) P.push(P[0]);
+      mark(P[0].x, P[0].y);
+      for (let i = 1; i < P.length; i++) { const a = P[i - 1], b = P[i], n = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / step); for (let k = 1; k <= n; k++) mark(a.x + (b.x - a.x) * k / n, a.y + (b.y - a.y) * k / n); }
+    };
+    const polys = ['green', 'fairway', 'bunkers', 'water', 'teeBoxes'].flatMap(k => Array.isArray(h[k]) ? h[k] : []).filter(r => Array.isArray(r) && r.filter(ok).length > 2);
+    polys.forEach(r => path(r, true));
+    path(g.tee && g.pin ? [g.tee, ...g.line, g.pin] : g.line, false);
+    [g.tee, g.pin, h.front, h.back].filter(ok).forEach(p => { const q = wpx(p, z); mark(q.x, q.y); });
+    for (const r of polys) {   // interiors (big ponds / fairways)
+      const P = r.filter(ok).map(p => wpx(p, z)), xs = P.map(p => p.x), ys = P.map(p => p.y);
+      for (let i = Math.floor(Math.min(...xs) / 256); i <= Math.floor(Math.max(...xs) / 256); i++) for (let j = Math.floor(Math.min(...ys) / 256); j <= Math.floor(Math.max(...ys) / 256); j++) {
+        const cx = (i + .5) * 256, cy = (j + .5) * 256; let inside = false;
+        for (let a = 0, b = P.length - 1; a < P.length; b = a++) if ((P[a].y > cy) !== (P[b].y > cy) && cx < (P[b].x - P[a].x) * (cy - P[a].y) / (P[b].y - P[a].y) + P[a].x) inside = !inside;
+        if (inside) set.add(i + '/' + j);
+      }
+    }
+    return (byZ[z] = set.size ? set : null);
+  }
+  const inCorr = (h, z, x, y) => { const c = corridor(h, z); return !c || c.has(x + '/' + y); };
+  /* HD corridor tiles for view v at zoom z, stepping down a zoom while the view would need more than TILE_CAP tiles */
+  function capped(v, w, h, m, z, hl) {
+    hl = hl === undefined ? hole : hl;
+    const get = zz => tilesFor(v, w, h, m, zz).filter(t => inCorr(hl, zz, t[1], t[2]));
+    let list = get(z);
+    while (list.length > TILE_CAP && z > MINZ) { z--; list = get(z); }
+    return { z, list };
   }
   /* request what view v needs: one detail zoom (+ small margin) and the coarse underlay; drop stale queued requests */
   function ensureTiles(_underToo, v) {
     v = v || V; if (!v) return;
-    const w = W(), h = H(), m = Math.max(w, h) * 0.08, det = capped(v, w, h, m, detailZ(v));
-    const dz = det.length ? det[0][0] : detailZ(v), uz = Math.max(MINZ, dz - UNDER);
-    const und = tilesFor(v, w, h, Math.max(w, h) * 0.25, uz);
-    want = { dz, uz }; wanted = new Set();
-    for (const [z, x, y] of und.concat(det)) {
+    const w = W(), h = H(), m = Math.max(w, h) * 0.08, { z: dz, list: det } = capped(v, w, h, m, detailZ(v));
+    const oz = Math.max(MINZ, dz - OUTSIDE_DROP), uz = Math.max(MINZ - 2, dz - UNDER_DROP);
+    const und = tilesFor(v, w, h, Math.max(w, h) * 0.25, uz), out = tilesFor(v, w, h, m, oz);
+    want = { dz, oz, uz }; wanted = new Set();
+    for (const [z, x, y] of und.concat(out, det)) {
       const k = tkey(z, x, y); wanted.add(k);
       if (!cache.has(k)) { cache.set(k, { z, x, y, img: null, state: 'queued' }); queue.push(k); }
     }
     // cancel queued requests that this view no longer needs
     queue = queue.filter(k => { if (wanted.has(k)) return true; const e = cache.get(k); if (e && e.state === 'queued') cache.delete(k); return false; });
     const cx = v.cx, cy = v.cy;   // coarse first, then nearest the view centre (popped from the end)
-    const score = k => { const e = cache.get(k), f = 2 ** (BASE - e.z); return (e.z === uz ? 0 : 1e15) + ((e.x + .5) * 256 * f - cx) ** 2 + ((e.y + .5) * 256 * f - cy) ** 2; };
+    const score = k => { const e = cache.get(k), f = 2 ** (BASE - e.z); return (e.z === uz ? 0 : e.z === oz ? 1e15 : 2e15) + ((e.x + .5) * 256 * f - cx) ** 2 + ((e.y + .5) * 256 * f - cy) ** 2; };
     queue.sort((a, b) => score(b) - score(a));
     pump(); evict(); tilesDirty = true; kick();
   }
@@ -301,11 +337,12 @@
     ctx.setTransform(d * k * c, d * k * sn, -d * k * sn, d * k * c, d * (V.sx - k * (c * ax - sn * ay)), d * (V.sy - k * (sn * ax + c * ay)));
     ctx.imageSmoothingEnabled = true; try { ctx.imageSmoothingQuality = 'high'; } catch (_) { }
     const w = W(), h = H(), ov = 0.6 / k;   // ~0.6 css px overlap hides seams under rotation
-    for (const z of [want.uz, want.dz]) {
+    for (const z of [want.uz, want.oz, want.dz]) {
       if (!z) continue;
-      const list = tilesFor(V, w, h, 8, z); if (list.length > 400) continue;
-      const size = 256 * 2 ** (BASE - z);
+      const list = tilesFor(V, w, h, 8, z); if (list.length > 600) continue;
+      const size = 256 * 2 ** (BASE - z), hd = z === want.dz && z !== want.oz;
       for (const [, x, y] of list) {
+        if (hd && !inCorr(hole, z, x, y)) continue;   // outside the hole corridor: the lower-zoom layer is enough
         const src = tileSrc(z, x, y); if (!src) continue;
         try { ctx.drawImage(src[0], src[1], src[2], src[3], src[3], x * size - OX, y * size - OY, size + ov, size + ov); } catch (_) { }
       }
@@ -316,6 +353,7 @@
 
   /* ---------- public: showHole / view ---------- */
   function showHole(h) {
+    if (pick) endPick(null);
     hole = h || null; origin = null; target = null; pinPos = null; mode = 'hole'; tween = null;
     G = geom(hole); lastSig = '';
     if (!root) return;
@@ -416,11 +454,12 @@
     for (const [w, h] of [[390, 844], [430, 932]]) for (const hl of (course && course.holes) || []) {
       const hv = computeView(hl, 'hole', w, h, d, P); if (!hv) continue;
       const gv = computeView(hl, 'green', w, h, d, P, hv.theta);
-      const zh = Math.min(hv.tz, maxZ), m = Math.max(w, h) * 0.08;
-      const det = capped(hv, w, h, m, zh), dz = det.length ? det[0][0] : zh;
+      const m = Math.max(w, h) * 0.08, { z: dz, list: det } = capped(hv, w, h, m, Math.min(hv.tz, maxZ), hl);
+      const oz = Math.max(MINZ, dz - OUTSIDE_DROP), uz = Math.max(MINZ - 2, dz - UNDER_DROP);
       for (const t of det) out.add(tileUrl(...t));
-      for (const t of tilesFor(hv, w, h, Math.max(w, h) * 0.5, Math.max(MINZ, dz - UNDER))) out.add(tileUrl(...t));
-      if (gv) for (const t of capped(gv, w, h, m, Math.min(gv.tz, maxZ))) out.add(tileUrl(...t));
+      for (const t of tilesFor(hv, w, h, m, oz)) out.add(tileUrl(...t));
+      for (const t of tilesFor(hv, w, h, Math.max(w, h) * 0.25, uz)) out.add(tileUrl(...t));
+      if (gv) { const gz = capped(gv, w, h, m, Math.min(gv.tz, maxZ), hl); for (const t of gz.list) out.add(tileUrl(...t)); for (const t of tilesFor(gv, w, h, m, Math.max(MINZ, gz.z - OUTSIDE_DROP))) out.add(tileUrl(...t)); }
     }
     return [...out];
   }
@@ -505,27 +544,8 @@
       placePill(1, null);
     }
     placePill(2, null);
-    const avoid = pills.map(q => q._at).filter(Boolean).concat(Tg ? [Tg] : []);
     hzRects = [];
     const hz = (O && Pp && opts.hazardLabels !== false) ? hazardLabels(o, p, O) : '';
-    // distance arcs from origin toward pin
-    if (O && Pp) {
-      const d0 = yd(o, p) || 0, ang = Math.atan2(Pp.y - O.y, Pp.x - O.x), span = 0.42;
-      const start = d0 > 260 ? 100 : 50, op = target ? 0.28 : 0.5;
-      for (let d = start; d < d0 - 25; d += 50) {
-        const r = d * 0.9144 * ppm; if (r < 40) continue;
-        const a0 = ang - span, a1 = ang + span;
-        const x0 = O.x + r * Math.cos(a0), y0 = O.y + r * Math.sin(a0), x1 = O.x + r * Math.cos(a1), y1 = O.y + r * Math.sin(a1);
-        s += `<path d="M${f1(x0)} ${f1(y0)}A${f1(r)} ${f1(r)} 0 0 1 ${f1(x1)} ${f1(y1)}" fill="none" stroke="#fff" stroke-opacity="${op}" stroke-width="1.25" stroke-dasharray="1 0"/>`;
-        // label at the arc's right end, pulled back along the arc so it stays on screen
-        let la = a1; const xm = W() - 34;
-        if (x1 > xm) { const cs = (xm - O.x) / r; if (cs > -1 && cs < 1) { const cand = [Math.acos(cs), -Math.acos(cs)].map(v => { let k = v; while (k < a0) k += 2 * Math.PI; while (k > a0 + 2 * Math.PI) k -= 2 * Math.PI; return k; }).filter(k => k <= a1); if (cand.length) la = Math.max(...cand); } }
-        const lx = O.x + r * Math.cos(la), ly = O.y + r * Math.sin(la);
-        if (ly < pads().padTop - 10 || ly > H() - 20 || lx < 4 || lx > W() - 20 || avoid.some(q => Math.abs(q.x - lx - 12) < 52 && Math.abs(q.y - ly) < 26) ||
-          hzRects.some(r => lx + 2 < r.r && lx + 30 > r.l && ly - 8 < r.b && ly + 8 > r.t)) continue;
-        s += `<text x="${f1(lx)}" y="${f1(ly)}" dx="5" dy="4" font-size="11.5" font-weight="700" fill="#fff" fill-opacity="${Math.min(1, op + 0.4)}" stroke="rgba(0,0,0,.55)" stroke-width="3" paint-order="stroke" style="font-variant-numeric:tabular-nums">${d}</text>`;
-      }
-    }
     dispLabel = '';
     s += dispersionSVG(ppm);
     s += hz;
@@ -577,6 +597,9 @@
         `<circle cx="${f1(Tg.x)}" cy="${f1(Tg.y)}" r="${r}" fill="rgba(255,255,255,.14)" stroke="#fff" stroke-width="2.5"/>` +
         `<circle cx="${f1(Tg.x)}" cy="${f1(Tg.y)}" r="2.5" fill="#fff"/></g>`;
     }
+    const PM = scr(pickMark);
+    if (PM) s += `<g data-role="pick"><circle cx="${f1(PM.x)}" cy="${f1(PM.y)}" r="12" fill="none" stroke="rgba(0,0,0,.4)" stroke-width="4"/><circle cx="${f1(PM.x)}" cy="${f1(PM.y)}" r="12" fill="rgba(212,248,74,.18)" stroke="#D4F84A" stroke-width="2"/>` +
+      `<path d="M${f1(PM.x - 18)} ${f1(PM.y)}h10M${f1(PM.x + 8)} ${f1(PM.y)}h10M${f1(PM.x)} ${f1(PM.y - 18)}v10M${f1(PM.x)} ${f1(PM.y + 8)}v10" stroke="#D4F84A" stroke-width="2" stroke-linecap="round"/></g>`;
     svg.innerHTML = s + dispLabel;
   }
   /* reach / carry numbers on bunkers and water between the origin and the pin (max 4, nearest first).
@@ -679,9 +702,14 @@
     return { x: m.x + nx * 34 * side, y: m.y + ny * 34 * side };
   }
 
-  /* ---------- input ---------- */
+  /* ---------- input ----------
+     one finger: drag = pan, tap = place/move the target; drag that starts on the target ring, the origin handle or
+     (green / zoomed view) the pin moves that handle; hold the blue dot ~300ms to pick it up.
+     two fingers: pinch zoom + pan. double-tap: reset the view and the measurement. */
+  const TAP_MOVE = 10, TAP_MS = 300;
   const near = (a, x, y, r = HIT) => a && Math.hypot(a.x - x, a.y - y) <= r;
   function local(e) { const r = root.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
+  const zoomedIn = () => mode === 'green' || (fitV && V && V.s > fitV.s * 1.25);
   function onDown(e) {
     if (!V) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
@@ -689,7 +717,7 @@
     try { root.setPointerCapture(e.pointerId); } catch (_) { }
     const q = local(e); ptrs.set(e.pointerId, q);
     tween = null;
-    if (ptrs.size === 2) {   // pinch: undo whatever the first finger just did to the measurement
+    if (ptrs.size === 2) {   // pinch: undo whatever the first finger just did to a handle
       if (gesture && gesture.timer) clearTimeout(gesture.timer);
       if (gesture && gesture.before) { ({ origin, target, pinPos } = gesture.before); }
       const [a, b] = [...ptrs.values()], m = mid(a, b), wq = T.inv(m.x, m.y);
@@ -697,20 +725,21 @@
       invalidate(); return;
     }
     if (ptrs.size > 2) return;
-    const touch = e.pointerType !== 'mouse', lift = touch ? TOUCH_LIFT : 0;
     const before = { origin, target, pinPos }, o = curOrigin();
-    const O = scr(o), P = scr(pin()), Tg = scr(target);
+    const O = scr(o), P = scr(pin()), Tg = pick ? null : scr(target);
     let g;
-    if (O && o.kind === 'me' && near(O, q.x, q.y)) g = { kind: 'target', dx: 0, dy: -lift, pendingMe: { dx: O.x - q.x, dy: O.y - q.y } };
-    else if (O && near(O, q.x, q.y)) g = { kind: 'origin', dx: O.x - q.x, dy: O.y - q.y };
-    else if (mode === 'green' && P && (near(P, q.x, q.y) || near({ x: P.x + 6, y: P.y - 24 }, q.x, q.y, 20))) g = { kind: 'pin', dx: P.x - q.x, dy: P.y - q.y };
-    else if (Tg && near(Tg, q.x, q.y - lift / 2, 34)) g = { kind: 'target', dx: Tg.x - q.x, dy: Tg.y - q.y };
-    else g = { kind: 'target', dx: 0, dy: -lift };
-    Object.assign(g, { before, x0: q.x, y0: q.y, t0: performance.now(), moved: false, touch, id: e.pointerId });
+    if (!pick && O && o.kind === 'me' && near(O, q.x, q.y)) g = { kind: 'pan', pendingMe: { dx: O.x - q.x, dy: O.y - q.y } };
+    else if (!pick && O && near(O, q.x, q.y)) g = { kind: 'origin', dx: O.x - q.x, dy: O.y - q.y };
+    else if (!pick && zoomedIn() && P && (near(P, q.x, q.y) || near({ x: P.x + 6, y: P.y - 24 }, q.x, q.y, 20))) g = { kind: 'pin', dx: P.x - q.x, dy: P.y - q.y };
+    else if (Tg && near(Tg, q.x, q.y, 30)) g = { kind: 'target', dx: Tg.x - q.x, dy: Tg.y - q.y };
+    else g = { kind: 'pan' };
+    const wq = T.inv(q.x, q.y);
+    Object.assign(g, { before, x0: q.x, y0: q.y, wx: wq.x, wy: wq.y, t0: performance.now(), moved: false, id: e.pointerId });
     gesture = g;
-    if (g.pendingMe) {   // your own blue dot: hold ~300ms to pick it up; a tap or quick drag is an ordinary measurement
-      g.timer = setTimeout(() => { if (gesture === g && !g.moved) { g.kind = 'origin'; g.dx = g.pendingMe.dx; g.dy = g.pendingMe.dy; g.pendingMe = null; g.held = true; g.moved = false; invalidate(); } }, HOLD_ME);
-    } else if (g.kind !== 'origin') apply(q);   // the tee/marker handle only moves once you actually drag it (a tap leaves it alone)
+    if (g.pendingMe) {   // your own blue dot: hold ~300ms to pick it up; otherwise it's a pan or a tap
+      g.timer = setTimeout(() => { if (gesture === g && !g.moved) { g.kind = 'origin'; g.dx = g.pendingMe.dx; g.dy = g.pendingMe.dy; g.pendingMe = null; g.held = true; invalidate(); } }, HOLD_ME);
+    }
+    if (g.kind !== 'pan') invalidate();
   }
   function apply(q) {
     const g = gesture, p = geo(q.x + g.dx, q.y + g.dy);
@@ -719,6 +748,16 @@
     else if (g.kind === 'pin') pinPos = p;
     invalidate();
   }
+  function clampView() {   // don't let the hole be dragged away entirely
+    if (!fitV) return;
+    const lim = Math.max(W(), H()) * 1.2 / V.s;
+    V.cx = Math.max(fitV.cx - lim, Math.min(fitV.cx + lim, V.cx)); V.cy = Math.max(fitV.cy - lim, Math.min(fitV.cy + lim, V.cy));
+  }
+  function anchor(wx, wy, X, Y) {   // move the view so world point (wx,wy) sits under screen point (X,Y)
+    const c = Math.cos(V.theta), s = Math.sin(V.theta), u = (X - V.sx) / V.s, w = (Y - V.sy) / V.s;
+    V.cx = wx - (c * u + s * w); V.cy = wy - (-s * u + c * w);
+  }
+  let panReq = 0;
   function onMove(e) {
     if (!ptrs.has(e.pointerId) || !gesture) return;
     e.preventDefault();
@@ -726,17 +765,20 @@
     if (gesture.kind === 'pinch') {
       if (ptrs.size < 2) return;
       const [a, b] = [...ptrs.values()], m = mid(a, b), d = Math.hypot(a.x - b.x, a.y - b.y) || 1;
-      const base = (mode === 'green' && greenV ? greenV : fitV).s;
-      const sNew = Math.max(fitV.s * 0.6, Math.min(greenV ? greenV.s * 2.2 : fitV.s * 8, gesture.s0 * d / gesture.d0));
-      V = { ...V, s: sNew }; void base;
-      // keep the world point that was under the fingers' midpoint under the new midpoint
-      const c = Math.cos(V.theta), s = Math.sin(V.theta), u = (m.x - V.sx) / V.s, w = (m.y - V.sy) / V.s;
-      V.cx = gesture.wx - (c * u + s * w); V.cy = gesture.wy - (-s * u + c * w);
+      V = { ...V, s: Math.max(fitV.s * 0.6, Math.min(greenV ? greenV.s * 2.2 : fitV.s * 8, gesture.s0 * d / gesture.d0)) };
+      anchor(gesture.wx, gesture.wy, m.x, m.y); clampView();
       applyTransform(); invalidate(); return;   // no tile requests mid-pinch; requested on gesture end
     }
-    if (e.pointerId !== gesture.id) return;
-    if (Math.hypot(q.x - gesture.x0, q.y - gesture.y0) > 6) { gesture.moved = true; if (gesture.pendingMe) { clearTimeout(gesture.timer); gesture.pendingMe = null; } }
-    if (gesture.pendingMe || (gesture.held && !gesture.moved)) return;
+    if (e.pointerId !== gesture.id || gesture.kind === 'idle') return;
+    if (!gesture.moved && Math.hypot(q.x - gesture.x0, q.y - gesture.y0) > TAP_MOVE) {
+      gesture.moved = true; if (gesture.pendingMe) { clearTimeout(gesture.timer); gesture.pendingMe = null; }
+    }
+    if (!gesture.moved) return;
+    if (gesture.kind === 'pan') {
+      V = { ...V }; anchor(gesture.wx, gesture.wy, q.x, q.y); clampView(); applyTransform(); invalidate();
+      const now = performance.now(); if (now - panReq > 350) { panReq = now; ensureTiles(false); }
+      return;
+    }
     apply(q);
   }
   function onUp(e) {
@@ -746,28 +788,52 @@
     const g = gesture;
     if (!g) return;
     if (g.timer) clearTimeout(g.timer);
-    if (g.kind === 'pinch') { if (ptrs.size === 0) { gesture = null; scheduleTiles(); invalidate(); } else gesture = { kind: 'idle' }; return; }
-    if (g.kind === 'idle' && ptrs.size === 0) { gesture = null; scheduleTiles(); return; }
-    if (g.kind === 'idle') { if (ptrs.size === 0) gesture = null; return; }
+    if (g.kind === 'pinch') { gesture = ptrs.size === 0 ? null : { kind: 'idle' }; if (!gesture) scheduleTiles(); invalidate(); return; }
+    if (g.kind === 'idle') { if (ptrs.size === 0) { gesture = null; scheduleTiles(); } return; }
     gesture = null;
-    if (g.held && !g.moved) { invalidate(); return; }   // picked up the blue dot but didn't move it: origin stays 'me'
     if (e.type === 'pointercancel') { ({ origin, target, pinPos } = g.before); invalidate(); return; }
-    const now = performance.now(), tap = !g.moved && now - g.t0 < 300;
+    if (g.held && !g.moved) { invalidate(); return; }   // picked up the blue dot but didn't move it: origin stays 'me'
+    if (g.kind === 'pan' && g.moved) { scheduleTiles(); return; }
+    const now = performance.now(), tap = !g.moved && now - g.t0 < TAP_MS;
     if (tap) {
-      if (lastTap && now - lastTap.t < 330 && Math.hypot(q.x - lastTap.x, q.y - lastTap.y) < 40) { lastTap = null; resetMeasure(); return; }
+      const p = geo(q.x, q.y);
+      if (pick) { finishPick(p, q); lastTap = null; return; }
+      if (lastTap && now - lastTap.t < 330 && Math.hypot(q.x - lastTap.x, q.y - lastTap.y) < 40) { lastTap = null; resetAll(); return; }
       lastTap = { t: now, x: q.x, y: q.y };
-      if (g.kind === 'target' && (g.pendingMe || (g.touch && g.dy === -TOUCH_LIFT))) target = geo(q.x, q.y);  // a tap puts the target right where you tapped
+      if (g.kind !== 'origin' && g.kind !== 'pin') target = p;   // a tap puts the target right where you tapped
     } else lastTap = null;
     invalidate();
   }
+  function resetAll() { resetMeasure(); if (fitV && V) { mode = 'hole'; animateTo(fitV); } }
   function onWheel(e) {   // desktop zoom (testing convenience)
     if (!V) return; e.preventDefault();
     const q = local(e), wq = T.inv(q.x, q.y), k = Math.exp(-e.deltaY * 0.0015);
     V = { ...V, s: Math.max(fitV.s * 0.6, Math.min(greenV ? greenV.s * 2.2 : fitV.s * 8, V.s * k)) };
-    const c = Math.cos(V.theta), s = Math.sin(V.theta), u = (q.x - V.sx) / V.s, w = (q.y - V.sy) / V.s;
-    V.cx = wq.x - (c * u + s * w); V.cy = wq.y - (-s * u + c * w);
+    anchor(wq.x, wq.y, q.x, q.y); clampView();
     applyTransform(); invalidate(); scheduleTiles();
   }
 
-  window.NBMap = { mount, showHole, setPlayer, setShots, resetMeasure, view, tileURLsForCourse, redraw, measure, setDispersion, setShotDots };
+  /* ---------- pickPoint: the next tap resolves with that spot (pan / pinch still work) ---------- */
+  let pick = null, pickMark = null, pickMarkTimer = 0;
+  function pickPoint(o) {
+    if (pick) pick.resolve(null);
+    return new Promise(res => {
+      pick = { resolve: res, prompt: o && o.prompt ? String(o.prompt) : '' };
+      if (root) { root.classList.add('nbm-picking'); pickBanner.textContent = pick.prompt; pickBanner.style.display = pick.prompt ? '' : 'none'; pickBanner.style.top = Math.max(8, pads().padTop - 26) + 'px'; }
+      invalidate();
+    });
+  }
+  function endPick(v) {
+    const p = pick; pick = null;
+    if (root) { root.classList.remove('nbm-picking'); pickBanner.style.display = 'none'; }
+    if (p) p.resolve(v);
+    invalidate();
+  }
+  function cancelPick() { endPick(null); }
+  function finishPick(p) {
+    pickMark = p; clearTimeout(pickMarkTimer); pickMarkTimer = setTimeout(() => { pickMark = null; invalidate(); }, 900);
+    endPick({ lat: p.lat, lon: p.lon });
+  }
+
+  window.NBMap = { mount, showHole, setPlayer, setShots, resetMeasure, view, tileURLsForCourse, redraw, measure, setDispersion, setShotDots, pickPoint, cancelPick };
 })();
