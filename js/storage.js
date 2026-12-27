@@ -224,9 +224,15 @@
   const hasCaches = () => { try { return typeof caches !== 'undefined' && !!caches.open; } catch (_) { return false; } };
   let tileCacheP = null;
   const tileCache = () => { if (!hasCaches()) return Promise.resolve(null); if (!tileCacheP) tileCacheP = caches.open(TILE_CACHE).catch(() => (tileCacheP = null)); return tileCacheP; };
-  function remember(url, blob) { const u = URL.createObjectURL(blob); tileMap.set(url, u); return u; }
+  /* at most TILE_URLS blob URLs live in memory (LRU); dropped ones are revoked, the bytes stay in the Cache API */
+  const TILE_URLS = 300;
+  function remember(url, blob) {
+    const u = URL.createObjectURL(blob); tileMap.set(url, u);
+    while (tileMap.size > TILE_URLS) { const [k, v] = tileMap.entries().next().value; tileMap.delete(k); try { URL.revokeObjectURL(v); } catch (_) {} }
+    return u;
+  }
   function tileURL(url) {
-    const b = tileMap.get(url); if (b) return b;
+    const b = tileMap.get(url); if (b) { tileMap.delete(url); tileMap.set(url, b); return b; }   // touch: most recently used
     if (!tileLookups.has(url) && !tilePending.has(url)) {
       tileLookups.add(url);
       tileCache().then((c) => (c ? c.match(url) : null)).then((r) => (r ? r.blob() : null))

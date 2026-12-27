@@ -116,9 +116,7 @@
   const CSS = `
 .nbm{position:absolute;inset:0;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
   background:#141a14 radial-gradient(120% 80% at 50% 40%,#1d261c 0%,#121712 70%);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","Inter",system-ui,sans-serif;cursor:crosshair}
-.nbm-tiles{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform}
-.nbm-tiles img{position:absolute;display:block;opacity:0;transition:opacity .25s ease;pointer-events:none;-webkit-user-drag:none;max-width:none}
-.nbm-tiles img.on{opacity:1}
+.nbm-canvas{position:absolute;left:0;top:0;display:block;pointer-events:none}
 .nbm-shade{position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,rgba(0,0,0,.38) 0,rgba(0,0,0,0) 150px,rgba(0,0,0,0) calc(100% - 90px),rgba(0,0,0,.30) 100%)}
 .nbm-svg{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible;pointer-events:none}
 .nbm-pill{position:absolute;left:0;top:0;pointer-events:none;white-space:nowrap;display:flex;align-items:baseline;gap:1px;
@@ -143,9 +141,9 @@
   const el = (tag, cls, parent) => { const e = document.createElement(tag); if (cls) e.className = cls; if (parent) parent.appendChild(e); return e; };
 
   /* ---------- state ---------- */
-  let root, wrap, tileLayer, svg, pills = [], attr, msg, opts = {}, ro;
-  let hole = null, G = null, V = null, fitV = null, greenV = null, mode = 'hole', T = null, OX = 0, OY = 0;
-  let loaded = new Set(), holeToken = 0;
+  let root, canvas, ctx, cdpr = 1, svg, pills = [], attr, msg, opts = {}, ro;
+  let hole = null, G = null, V = null, fitV = null, greenV = null, mode = 'hole', T = null;
+  let holeToken = 0;
   let player = null, shots = [];
   let origin = null /* {lat,lon,kind} custom only */, target = null, pinPos = null;
   let raf = 0, dirty = false, lastSig = '', tween = null, tilesTimer = 0;
@@ -185,7 +183,7 @@
     if (getComputedStyle(container).position === 'static') container.style.position = 'relative';
     root = el('div', 'nbm', container);
     root.setAttribute('role', 'application'); root.setAttribute('aria-label', 'Satellite hole map. Drag to measure.');
-    wrap = el('div', '', root); tileLayer = el('div', 'nbm-tiles', wrap);
+    canvas = el('canvas', 'nbm-canvas', root); ctx = canvas.getContext('2d'); sizeCanvas();
     el('div', 'nbm-shade', root);
     svg = document.createElementNS(NS, 'svg'); svg.setAttribute('class', 'nbm-svg'); root.appendChild(svg);
     pills = [0, 1, 2].map(() => { const p = el('div', 'nbm-pill hide', root); p.innerHTML = '<svg class="nbm-flag" viewBox="0 0 11 14" aria-hidden="true"><path d="M1.5 13.5V1" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/><path d="M2 1.2c2.6-1 4.6.9 7.6 0v5.2c-3 .9-5-1-7.6 0z" fill="#ff3b30"/></svg><span></span><small>y</small>'; return p; });
@@ -202,85 +200,130 @@
     if (hole) showHole(hole);
   }
 
-  /* ---------- tiles ---------- */
-  function resetTiles() {
-    tileLayer.textContent = ''; loaded = new Set(); holeToken++; queue = []; inflight = 0;
-    OX = Math.floor(V.cx / 256) * 256; OY = Math.floor(V.cy / 256) * 256;
+  /* ---------- tiles: one screen-sized <canvas>, LRU image cache ----------
+     (A DOM layer of <img> tiles with a CSS transform made iOS back a huge composited layer and get the tab killed.) */
+  const TILE_CAP = 120;      // max detail tiles for one view (step down a zoom above this)
+  const CACHE_CAP = 160;     // max decoded tile images held
+  const QMAX = 8;            // concurrent downloads
+  const cache = new Map();   // 'z/x/y' -> {z,x,y,img,state:'queued'|'loading'|'ok'}, Map order = LRU (oldest first)
+  let queue = [], inflight = 0, wanted = new Set(), want = { dz: 0, uz: 0 }, tilesDirty = false, reqTimer = 0;
+
+  function sizeCanvas() {
+    if (!canvas) return;
+    const w = W(), h = H(); let d = dpr();
+    if (w * h * d * d > 4e6) d = Math.min(d, 2);
+    if (w * h * d * d > 4e6) d = Math.sqrt(4e6 / Math.max(1, w * h));
+    cdpr = d;
+    const bw = Math.max(1, Math.round(w * d)), bh = Math.max(1, Math.round(h * d));
+    if (canvas.width !== bw || canvas.height !== bh) { canvas.width = bw; canvas.height = bh; }
+    canvas.style.width = w + 'px'; canvas.style.height = h + 'px';
+    tilesDirty = true;
   }
-  function addTile(z, x, y, under) {
-    const k = z + '/' + x + '/' + y; if (loaded.has(k)) return; loaded.add(k);
-    const f = 2 ** (V.z - z), size = 256 * f, img = new Image();
-    img.decoding = 'async'; img.alt = ''; img.draggable = false;
-    img.style.left = (x * size - OX) + 'px'; img.style.top = (y * size - OY) + 'px';
-    img.style.width = img.style.height = (size + (under ? 2 : 0.75)) + 'px';  // tiny overlap hides seams when rotated
-    img.style.zIndex = z;   // sharper tiles stack above coarser ones
-    const url = tileUrl(z, x, y);
-    img.onload = () => { img.classList.add('on'); done(img); };
-    img.onerror = () => { done(img); img.remove(); loaded.delete(k); };
-    tileLayer.appendChild(img);
-    let src = url;
-    try { src = opts.tileURL ? opts.tileURL(url) || url : url; } catch (e) { src = url; }
-    if (src !== url) { img.src = src; return; }          // already cached locally: no network, no queue
-    // not cached: one download only. Queue it (nearest the view centre first, max QMAX in flight); cacheTile fetches+stores
-    // it and we show the blob URL; if that fails we fall back to letting the <img> load the url itself.
-    img._url = url; img._cx = (x + 0.5) * size; img._cy = (y + 0.5) * size; img._z = z;
-    queue.push(img); qSorted = false; pump();
-  }
-  const QMAX = 8; let queue = [], qSorted = false, inflight = 0;
-  function done(img) { if (img._busy) { img._busy = false; inflight--; pump(); } }
-  function pump() {
-    if (!V) return;
-    while (inflight < QMAX && queue.length) {
-      if (!qSorted) {   // nearest first (coarse tiles first), so the middle of the screen fills in first
-        const cx = V.cx, cy = V.cy;
-        queue.sort((a, b) => (b._z - a._z) * 1e12 + ((b._cx - cx) ** 2 + (b._cy - cy) ** 2) - ((a._cx - cx) ** 2 + (a._cy - cy) ** 2));
-        qSorted = true;
-      }
-      const img = queue.pop(); if (!img.isConnected) continue;
-      img._busy = true; inflight++;
-      const tok = holeToken, url = img._url;
-      if (!opts.cacheTile) { img.src = url; continue; }
-      Promise.resolve().then(() => opts.cacheTile(url)).catch(() => url).then(b => {
-        if (tok !== holeToken || !img.isConnected) { done(img); return; }
-        img.src = b || url;   // blob: on success (decodes from memory), else the network url (single fetch)
-      });
-    }
-  }
+  const tkey = (z, x, y) => z + '/' + x + '/' + y;
+  function statTiles() { if (root) root.dataset.tiles = [...cache.values()].filter(e => e.img).length; }
+  function resetTiles() { holeToken++; queue = []; wanted = new Set(); for (const [k, e] of cache) if (e.state === 'queued') cache.delete(k); }
   function detailZ(v) {
     const cssPerM = v.s * pxPerMeter(v.z, v.lat), zoomed = fitV && v.s > fitV.s * 1.25;
     return chooseZ(cssPerM, dpr(), v.lat, mode === 'green' || zoomed, opts.maxZoom);
   }
   /* detail tiles for view v at zoom z, stepping down a zoom while the view would need more than TILE_CAP tiles */
-  const TILE_CAP = 120;
   function capped(v, w, h, m, z) {
     let list = tilesFor(v, w, h, m, z);
     while ((list.length > TILE_CAP || !list.length) && z > MINZ) { z--; list = tilesFor(v, w, h, m, z); }
     return list;
   }
-  function ensureTiles(underToo, v) {
+  /* request what view v needs: one detail zoom (+ small margin) and the coarse underlay; drop stale queued requests */
+  function ensureTiles(_underToo, v) {
     v = v || V; if (!v) return;
-    const w = W(), h = H(), m = Math.max(w, h) * 0.08, det = capped(v, w, h, m, detailZ(v)), dz = det.length ? det[0][0] : detailZ(v);
-    if (underToo) for (const t of tilesFor(v, w, h, Math.max(w, h) * 0.5, Math.max(MINZ, dz - UNDER))) addTile(...t, true);
-    for (const t of det) addTile(...t, false);
-    qSorted = false; pump();
+    const w = W(), h = H(), m = Math.max(w, h) * 0.08, det = capped(v, w, h, m, detailZ(v));
+    const dz = det.length ? det[0][0] : detailZ(v), uz = Math.max(MINZ, dz - UNDER);
+    const und = tilesFor(v, w, h, Math.max(w, h) * 0.25, uz);
+    want = { dz, uz }; wanted = new Set();
+    for (const [z, x, y] of und.concat(det)) {
+      const k = tkey(z, x, y); wanted.add(k);
+      if (!cache.has(k)) { cache.set(k, { z, x, y, img: null, state: 'queued' }); queue.push(k); }
+    }
+    // cancel queued requests that this view no longer needs
+    queue = queue.filter(k => { if (wanted.has(k)) return true; const e = cache.get(k); if (e && e.state === 'queued') cache.delete(k); return false; });
+    const cx = v.cx, cy = v.cy;   // coarse first, then nearest the view centre (popped from the end)
+    const score = k => { const e = cache.get(k), f = 2 ** (BASE - e.z); return (e.z === uz ? 0 : 1e15) + ((e.x + .5) * 256 * f - cx) ** 2 + ((e.y + .5) * 256 * f - cy) ** 2; };
+    queue.sort((a, b) => score(b) - score(a));
+    pump(); evict(); tilesDirty = true; kick();
   }
-  function applyTransform() {
-    const c = Math.cos(V.theta), s = Math.sin(V.theta), k = V.s;
-    const ax = V.cx - OX, ay = V.cy - OY;
-    tileLayer.style.transform = `matrix(${k * c},${k * s},${-k * s},${k * c},${V.sx - k * (c * ax - s * ay)},${V.sy - k * (s * ax + c * ay)})`;
-    T = makeT(V);
+  function scheduleTiles() { clearTimeout(reqTimer); reqTimer = setTimeout(() => { if (!gesture) ensureTiles(false); }, 160); }
+  function pump() {
+    while (inflight < QMAX && queue.length) {
+      const k = queue.pop(), e = cache.get(k); if (!e || e.state !== 'queued') continue;
+      e.state = 'loading'; inflight++;
+      const url = tileUrl(e.z, e.x, e.y), img = new Image(); img.decoding = 'async'; e.img = img;
+      let fin = false;
+      const end = okay => {
+        if (fin) return; fin = true; inflight--;
+        if (cache.get(k) !== e) { img.src = ''; }                    // evicted meanwhile
+        else if (okay) { e.state = 'ok'; tilesDirty = true; kick(); }
+        else { cache.delete(k); img.src = ''; }                     // failed: forget it, a later view may retry
+        statTiles(); pump();
+      };
+      img.onload = () => end(true); img.onerror = () => end(false);
+      let src = url;
+      try { src = opts.tileURL ? opts.tileURL(url) || url : url; } catch (_) { src = url; }
+      if (src !== url || !opts.cacheTile) img.src = src;            // cached locally (blob) or no cache layer
+      else Promise.resolve().then(() => opts.cacheTile(url)).catch(() => url).then(b => { if (!fin) img.src = b || url; });  // single fetch
+    }
   }
-  function scheduleTiles() { if (tilesTimer) return; tilesTimer = setTimeout(() => { tilesTimer = 0; ensureTiles(false); }, 120); }
+  function evict() {
+    if (cache.size <= CACHE_CAP) { statTiles(); return; }
+    for (const [k, e] of cache) {            // oldest first; never evict what the current view wants or what is downloading
+      if (cache.size <= CACHE_CAP) break;
+      if (wanted.has(k) || e.state === 'loading') continue;
+      if (e.img) { e.img.onload = e.img.onerror = null; e.img.src = ''; }
+      cache.delete(k);
+    }
+    statTiles();
+  }
+  function useTile(k, e) { cache.delete(k); cache.set(k, e); }   // LRU bump
+  /* best loaded image for tile (z,x,y): itself, else a sub-rect of a loaded ancestor (no holes while loading) */
+  function tileSrc(z, x, y) {
+    for (let k = 0; k <= 5 && z - k >= MINZ - 3; k++) {
+      const n = 2 ** k, key = tkey(z - k, Math.floor(x / n), Math.floor(y / n)), e = cache.get(key);
+      if (e && e.state === 'ok') { useTile(key, e); const sz = 256 / n; return [e.img, (x % n) * sz, (y % n) * sz, sz]; }
+    }
+    return null;
+  }
+  function drawTiles() {
+    tilesDirty = false;
+    if (!ctx) return;
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (!V) return;
+    const c = Math.cos(V.theta), sn = Math.sin(V.theta), k = V.s, d = cdpr;
+    const OX = Math.floor(V.cx / 256) * 256, OY = Math.floor(V.cy / 256) * 256, ax = V.cx - OX, ay = V.cy - OY;
+    // local origin keeps canvas matrix numbers small (canvas uses float32 internally)
+    ctx.setTransform(d * k * c, d * k * sn, -d * k * sn, d * k * c, d * (V.sx - k * (c * ax - sn * ay)), d * (V.sy - k * (sn * ax + c * ay)));
+    ctx.imageSmoothingEnabled = true; try { ctx.imageSmoothingQuality = 'high'; } catch (_) { }
+    const w = W(), h = H(), ov = 0.6 / k;   // ~0.6 css px overlap hides seams under rotation
+    for (const z of [want.uz, want.dz]) {
+      if (!z) continue;
+      const list = tilesFor(V, w, h, 8, z); if (list.length > 400) continue;
+      const size = 256 * 2 ** (BASE - z);
+      for (const [, x, y] of list) {
+        const src = tileSrc(z, x, y); if (!src) continue;
+        try { ctx.drawImage(src[0], src[1], src[2], src[3], src[3], x * size - OX, y * size - OY, size + ov, size + ov); } catch (_) { }
+      }
+    }
+  }
+  function applyTransform() { T = makeT(V); tilesDirty = true; kick(); }
+  function kick() { if (!raf) raf = requestAnimationFrame(frame); }
 
   /* ---------- public: showHole / view ---------- */
   function showHole(h) {
     hole = h || null; origin = null; target = null; pinPos = null; mode = 'hole'; tween = null;
     G = geom(hole); lastSig = '';
     if (!root) return;
+    sizeCanvas();
     const w = W(), ht = H();
     fitV = (w && ht) ? computeView(hole, 'hole', w, ht, dpr(), pads()) : null;
     if (!fitV) {
-      tileLayer.textContent = ''; V = null; T = null; svg.innerHTML = ''; pills.forEach(p => p.classList.add('hide'));
+      V = null; T = null; tilesDirty = true; kick(); svg.innerHTML = ''; pills.forEach(p => p.classList.add('hide'));
       msg.style.display = (w && ht) ? 'flex' : 'none'; msg.style.paddingTop = (pads().padTop + 40) + 'px';
       msg.innerHTML = '<i></i><b>No map for this hole</b><span>The course data has no tee, green or outline for this hole, so there is nothing to draw yet.</span>';
       attr.style.display = 'none';
@@ -361,6 +404,7 @@
     if (!root) return;
     const size = W() + 'x' + H();
     if (V && size === lastSize) { applyTransform(); ensureTiles(false); invalidate(); return; }  // same size & hole: just repaint
+    sizeCanvas();
     const keepMode = mode, keep = { origin, target, pinPos };
     showHole(hole); origin = keep.origin; target = keep.target; pinPos = keep.pinPos;
     if (keepMode === 'green' && greenV) { mode = 'green'; V = { ...greenV }; applyTransform(); ensureTiles(false); }
@@ -407,7 +451,7 @@
 
   /* ---------- overlay render (rAF) ---------- */
   function invalidate() { dirty = true; if (!raf) raf = requestAnimationFrame(frame); }
-  function frame() { raf = 0; if (!dirty) return; dirty = false; render(); fire(); }
+  function frame() { raf = 0; if (tilesDirty) drawTiles(); if (!dirty) return; dirty = false; render(); fire(); }
 
   const f1 = n => n.toFixed(1);
   function seg(a, b, r0, r1) {   // line from a to b, trimmed by r0 at a and r1 at b
@@ -688,7 +732,7 @@
       // keep the world point that was under the fingers' midpoint under the new midpoint
       const c = Math.cos(V.theta), s = Math.sin(V.theta), u = (m.x - V.sx) / V.s, w = (m.y - V.sy) / V.s;
       V.cx = gesture.wx - (c * u + s * w); V.cy = gesture.wy - (-s * u + c * w);
-      applyTransform(); invalidate(); scheduleTiles(); return;
+      applyTransform(); invalidate(); return;   // no tile requests mid-pinch; requested on gesture end
     }
     if (e.pointerId !== gesture.id) return;
     if (Math.hypot(q.x - gesture.x0, q.y - gesture.y0) > 6) { gesture.moved = true; if (gesture.pendingMe) { clearTimeout(gesture.timer); gesture.pendingMe = null; } }
@@ -702,7 +746,8 @@
     const g = gesture;
     if (!g) return;
     if (g.timer) clearTimeout(g.timer);
-    if (g.kind === 'pinch') { if (ptrs.size === 0) { gesture = null; ensureTiles(false); invalidate(); } else gesture = { kind: 'idle' }; return; }
+    if (g.kind === 'pinch') { if (ptrs.size === 0) { gesture = null; scheduleTiles(); invalidate(); } else gesture = { kind: 'idle' }; return; }
+    if (g.kind === 'idle' && ptrs.size === 0) { gesture = null; scheduleTiles(); return; }
     if (g.kind === 'idle') { if (ptrs.size === 0) gesture = null; return; }
     gesture = null;
     if (g.held && !g.moved) { invalidate(); return; }   // picked up the blue dot but didn't move it: origin stays 'me'
