@@ -15,7 +15,7 @@
  *   NBVoice.sanitizeActions(raw, bag) -> actions      client-side whitelist; server actions ALWAYS pass through it
  *
  * Actions (whitelist, same as the server):
- *   {type:'shot', club} {type:'score', score} {type:'putts', n} {type:'penalty', n} {type:'fairway', value}
+ *   {type:'shot', club} {type:'score', score} {type:'putts', n} {type:'penalty', n:1|2, kind:'hazard'|'ob'|'unplayable'|'lost'|null} {type:'fairway', value}
  *   {type:'nav', delta|hole} {type:'undo'} {type:'note', target:'last'|'current', ctx} {type:'aim', where}
  *   {type:'unknown', say}
  */
@@ -55,7 +55,9 @@
     wind: ['none', 'into', 'down', 'left-to-right', 'right-to-left'],
     mishit: ['thin', 'fat', 'top', 'shank', 'toe', 'heel'],
     intended: ['draw', 'fade', 'straight'],
+    shape: ['slice', 'hook', 'push', 'pull', 'straight'],
   };
+  const PENALTY_KINDS = ['hazard', 'ob', 'unplayable', 'lost'];
   const AIM_WHERE = ['left-edge', 'right-edge', 'pin', 'center', 'left', 'right', 'front', 'back', 'short', 'long'];
   const FAIRWAY = ['hit', 'left', 'right', 'short', 'long'];
   const BASE_CLUBS = ['Driver', '3 wood', '5 wood', '7 wood', 'Hybrid', '2 hybrid', '3 hybrid', '4 hybrid', '5 hybrid',
@@ -101,7 +103,7 @@
         case 'shot': { const club = canonClub(a.club, bag); if (club) r = { type: 'shot', club }; break; }
         case 'score': if ((n = sint(a.score, 1, 15)) != null) r = { type: 'score', score: n }; break;
         case 'putts': if ((n = sint(a.n, 0, 9)) != null) r = { type: 'putts', n }; break;
-        case 'penalty': if ((n = sint(a.n == null ? 1 : a.n, 0, 9)) != null) r = { type: 'penalty', n }; break;
+        case 'penalty': if ((n = sint(a.n == null ? 1 : a.n, 1, 2)) != null) r = { type: 'penalty', n, kind: PENALTY_KINDS.indexOf(a.kind) >= 0 ? a.kind : null }; break;
         case 'fairway': if (FAIRWAY.indexOf(a.value) >= 0) r = { type: 'fairway', value: a.value }; break;
         case 'nav':
           if (a.hole != null) { if ((n = sint(a.hole, 1, 18)) != null) r = { type: 'nav', hole: n }; }
@@ -128,7 +130,12 @@
     if (p.club) a.push({ type: 'shot', club: p.club });
     if (p.score != null) a.push({ type: 'score', score: p.score });
     if (p.putts != null) a.push({ type: 'putts', n: p.putts });
-    if (p.pen != null) a.push({ type: 'penalty', n: p.pen });
+    // penalty / drop (v5): parseCommand only spots "N penalty", "in the water", "out of bounds"; also catch drops/unplayable/lost here
+    const low = String(transcript || '').toLowerCase();
+    const kind = /\b(out of bounds|o\.? ?b\.?|re-?tee(ing)?)\b/.test(low) ? 'ob' : /\bunplayable\b/.test(low) ? 'unplayable'
+      : /\blost (ball|it)\b|\bcouldn'?t find it\b/.test(low) ? 'lost' : /\b(water|hazard|penalty area|creek|pond|lake)\b/.test(low) ? 'hazard' : null;
+    const pen = p.pen != null ? p.pen : (kind || /\b(took|taking|take) a drop\b/.test(low) ? 1 : null);
+    if (pen != null) a.push({ type: 'penalty', n: Math.min(2, Math.max(1, pen || 1)), kind });
     if (p.fw) a.push({ type: 'fairway', value: p.fw });
     const t = String(transcript || '').trim().slice(0, 400);
     const navOnly = a.length > 0 && a.every(x => x.type === 'nav');

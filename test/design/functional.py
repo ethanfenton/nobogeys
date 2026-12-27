@@ -39,8 +39,8 @@ async def main():
         res.append(ok((await st())['cur'] == 3, 'voice previous hole'))
         await page.evaluate("NBApp.apply(NBCore.parseCommand('next hole', 3), 'next hole')")
         # score sheet in 3 taps
-        await page.click('#nextHole'); await page.click('#scoreBtn'); await page.click('#ssScore .chip[data-v="4"]'); await page.click('#ssPutts .chip[data-v="1"]')
-        s = (await st())['s']['5']; res.append(ok(s['score'] == 4 and s['putts'] == 1, '3-tap score entry on hole 5'))
+        await page.click('#nextHole'); await page.click('#scoreBtn'); await page.click('#ptMinus'); await page.click('#scPlus'); await page.click('#scMinus')
+        s = (await st())['s']['5']; res.append(ok(s['score'] == 4 and s['putts'] == 1, 'stepper score entry on hole 5 (par 4, +/-, 1 putt)'))
         await page.click('#ssPrev'); res.append(ok((await st())['cur'] == 4, 'score sheet prev arrow goes back a hole'))
         t = await page.text_content('#ssTitle'); res.append(ok(t == 'Hole 4', 'sheet re-rendered for hole 4'))
         await page.mouse.click(30, 20)

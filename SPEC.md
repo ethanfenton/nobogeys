@@ -237,3 +237,36 @@ label; subtle, readable over satellite; does not block touch. Optionally `NBMap.
 - **My bag** (Setup or Stats): optional distance per club, prefilled from NBDisp.defaultBag(hcp); handicap field.
 - **Stats → Dispersion**: per-club card with mean distance, width/depth (95%), n shots, prior vs learned badge, and a
   small plot of the ellipse with real shot dots (excluded shots shown hollow).
+
+---------------------------------------------------------------------------------------------------------
+# v5 addendum: minimal on-course UI (user feedback after first phone test)
+
+User's words, condensed: "A ton of space at the bottom is wasted being blank. The screen is too busy, too much of it covered
+with options. Generally minimalistic is better."
+1. Remove blank space at the bottom of the screen (check iPhone safe-area / dvh handling in Safari AND home-screen mode).
+2. Remove the big bottom-left distance box (Back / Center / Front). Distance to the middle of the green goes in the TOP bar,
+   more prominent than now. Front/back are found by using the map interactively (drag), so they're not shown by default.
+3. Remove the Hazards button (hazards are visible on the map with their carry labels).
+4. Remove the Green button (pinch to zoom on the green instead).
+5. Logging a shot must not happen on one accidental tap: tap a club = select it; then a clear confirm button
+   ("Hit 7 iron from here") logs it. Scores can be entered WITHOUT logging any clubs (e.g. score after each hole), and
+   that must never create fake shots that pollute stats.
+6. Dispersion toggle: smaller, no numbers; an eye icon + "Dispersion" (or "See dispersion").
+7. The Shots button merges with score entry into ONE hole panel (always reachable, visible): score as a single number
+   starting at par with − / + (label Birdie/Par/Bogey/Double as it changes), putts the same, then this hole's tracked
+   shots (edit/delete/move) and a "Penalty / drop" action. Remove the Fairway selector and the Penalties counter.
+8. Fairway hit/miss: derived automatically from the tracked tee shot (par 4/5 first shot's end inside a mapped fairway =
+   hit, else left/right of the line) when shots are tracked; otherwise not recorded. Voice notes can add things like
+   "sliced it" / "hooked it" (ctx.shape).
+9. Penalty / drop while tracking: e.g. sliced into a hazard, then dropped. Record it so the previous shot is NOT treated
+   as having ended at the drop spot: the previous shot gets ctx.penalty = 'hazard'|'ob'|'unplayable'|'lost', its end
+   stays null unless the user taps where it went in/out on the map (optional), and a penalty marker entry
+   {type:'penalty', strokes:1|2, pos (drop spot), t} is added to the hole's shots list. The next shot starts at the drop.
+   Penalty strokes count toward the suggested score.
+10. Score suggestion: when shots are tracked for the hole, the score stepper starts at tracked strokes + penalty strokes +
+   putts (still editable); otherwise at par.
+
+Data: shots[] may now contain penalty markers {id, type:'penalty', strokes, kind, pos, t}. Normal shots have no `type`
+(or type 'shot'). NBDisp.extractShots must skip markers, never use a marker's pos as the previous shot's end, and treat a
+shot with ctx.penalty as: excluded from distance; lateral only if it has an explicit end. Voice actions gain
+{type:'penalty', n, kind?} (record a penalty/drop) and ctx.shape: 'slice'|'hook'|'push'|'pull'|'straight'|null.

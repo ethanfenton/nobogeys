@@ -224,5 +224,32 @@ console.log('\n6. QA fixes: endApprox, actual lateral, 68/95 + marginal numbers'
   console.log(`  hcp18 driver: joint 95% width ${f1(2 * 2.4477 * dr.sdLat)} vs "95% within ±${f1(dr.lr95)}" (width ${f1(2 * dr.lr95)})`);
 }
 
+// ---------------------------------------------------------------- 7. v5 penalties + fairway
+console.log('\n7. v5: penalty markers, ctx.penalty, ctx.shape, fairwayResult');
+{
+  const h = course.holes[0], tee = h.tee, gc = h.center, brg = D.bearing(tee, gc);
+  const drop = place(tee, brg, 200, 30), wet = place(tee, brg, 230, 45);
+  const mk = (driverExtra) => ({ id: 'p', scores: { me: { 1: { shots: [
+    Object.assign({ id: 'a', club: 'Driver', pos: tee, aim: place(tee, brg, 228, 0), aimKind: 'line', ctx: { penalty: 'hazard', shape: 'slice' } }, driverExtra),
+    { id: 'm', type: 'penalty', strokes: 1, kind: 'hazard', pos: drop, t: 2 },
+    { id: 'b', club: '9 iron', pos: drop, end: gc, t: 3 }] } } } });
+  const x1 = D.extractShots([mk({})], course, null, 18);
+  ok(x1.length === 1 && x1[0].club === '9 iron', 'marker skipped; penalised drive without end skipped (not ended at drop)');
+  const x2 = D.extractShots([mk({ end: wet })], course, null, 18), dr = x2.find(s => s.club === 'Driver');
+  ok(dr && near(dr.end.lat, wet.lat, 1e-12) && !dr.forDist && dr.wDist === 0 && dr.forLat && near(dr.lateral, 45, 0.5), 'penalised drive with explicit end: lateral only');
+  ok(dr.penalty === 'hazard' && dr.ctx.shape === 'slice', 'ctx.penalty + ctx.shape kept');
+  // no ctx.penalty but a marker follows: still never uses the drop as the end
+  const r3 = mk({}); delete r3.scores.me[1].shots[0].ctx.penalty;
+  ok(!D.extractShots([r3], course, null, 18).some(s => s.club === 'Driver'), 'marker pos never used as previous end');
+  const m = D.model('Driver', x2, null, 18); ok(m.meanDist === D.defaultBag(18)[0].dist, 'penalty shot does not move distance');
+  // fairwayResult
+  const fw = h.fairway[0], cen = { lat: fw.reduce((a, p) => a + p.lat, 0) / fw.length, lon: fw.reduce((a, p) => a + p.lon, 0) / fw.length };
+  ok(D.fairwayResult({ pos: tee, end: cen }, h) === 'hit', 'fairway centroid → hit');
+  ok(D.fairwayResult({ pos: tee, end: place(tee, brg, 230, 70) }, h) === 'right', '70 yds right → right');
+  ok(D.fairwayResult({ pos: tee, end: place(tee, brg, 230, -70) }, h) === 'left', '70 yds left → left');
+  ok(D.fairwayResult({ pos: tee }, h) === null && D.fairwayResult({ pos: tee, end: cen }, Object.assign({}, h, { fairway: [] })) === null, 'null without end / fairway');
+  console.log('  fairway centroid', D.fairwayResult({ end: cen }, h), '| right', D.fairwayResult({ end: place(tee, brg, 230, 70) }, h));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

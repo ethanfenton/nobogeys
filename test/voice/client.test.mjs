@@ -49,8 +49,14 @@ test('local mapping covers every parseCommand field', () => {
   assert.deepEqual(m('previous hole'), [{ type: 'nav', delta: -1 }]);
   assert.deepEqual(m('go to hole seven'), [{ type: 'nav', hole: 7 }]);
   assert.deepEqual(m('7 iron'), [{ type: 'shot', club: '7 iron' }, { type: 'note', target: 'current', ctx: { transcript: '7 iron' } }]);
-  assert.deepEqual(m('one penalty'), [{ type: 'penalty', n: 1 }, { type: 'note', target: 'last', ctx: { transcript: 'one penalty' } }]);
+  assert.deepEqual(m('one penalty'), [{ type: 'penalty', n: 1, kind: null }, { type: 'note', target: 'last', ctx: { transcript: 'one penalty' } }]);
   assert.deepEqual(m('missed left').slice(0, 1), [{ type: 'fairway', value: 'left' }]);
+  assert.deepEqual(m('I hit it in the water and took a drop')[0], { type: 'penalty', n: 1, kind: 'hazard' });
+  assert.deepEqual(m('out of bounds, re-teeing')[0], { type: 'penalty', n: 1, kind: 'ob' });
+  assert.deepEqual(m('unplayable, taking a drop')[0], { type: 'penalty', n: 1, kind: 'unplayable' });
+  assert.deepEqual(m('lost ball, re-hitting')[0], { type: 'penalty', n: 1, kind: 'lost' });
+  assert.deepEqual(m('two penalty strokes')[0], { type: 'penalty', n: 2, kind: null });
+  assert.equal(m('lob wedge').some(a => a.type === 'penalty'), false);
   assert.deepEqual(m("don't count this, a tree was in the way"), [{ type: 'note', target: 'last', ctx: { transcript: "don't count this, a tree was in the way" } }]);
 });
 
@@ -132,4 +138,9 @@ test('client whitelist: hostile server actions are dropped/clamped, never passed
   const r2 = await V.interpret('bogey', { par: 4 });
   assert.equal(r2.source, 'local'); assert.deepEqual(r2.actions[0], { type: 'score', score: 5 });
   assert.deepEqual(V.sanitizeActions([{ type: 'shot', club: '7i' }, { type: 'shot', club: 'sand wedge' }]), [{ type: 'shot', club: '7 iron' }, { type: 'shot', club: 'SW' }]);
+});
+
+test('v5: client whitelist for penalty kind and ctx.shape', () => {
+  assert.deepEqual(V.sanitizeActions([{ type: 'penalty', n: 5, kind: 'ob' }, { type: 'penalty', kind: 'lava' }, { type: 'note', ctx: { shape: 'slice' } }, { type: 'note', ctx: { shape: 'banana' } }]),
+    [{ type: 'penalty', n: 2, kind: 'ob' }, { type: 'penalty', n: 1, kind: null }, { type: 'note', target: 'last', ctx: { shape: 'slice' } }]);
 });

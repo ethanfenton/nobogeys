@@ -28,7 +28,9 @@ const ENUMS = {
   wind: ['none', 'into', 'down', 'left-to-right', 'right-to-left'],
   mishit: ['thin', 'fat', 'top', 'shank', 'toe', 'heel'],
   intended: ['draw', 'fade', 'straight'],
+  shape: ['slice', 'hook', 'push', 'pull', 'straight'],
 };
+const PENALTY_KINDS = ['hazard', 'ob', 'unplayable', 'lost'];
 const AIM_WHERE = ['left-edge', 'right-edge', 'pin', 'center', 'left', 'right', 'front', 'back', 'short', 'long'];
 const FAIRWAY = ['hit', 'left', 'right', 'short', 'long'];
 const BASE_CLUBS = ['Driver', '3 wood', '5 wood', '7 wood', 'Hybrid', '2 hybrid', '3 hybrid', '4 hybrid', '5 hybrid',
@@ -49,7 +51,8 @@ const CTX_SCHEMA = {
     shotType: { type: 'string', enum: ENUMS.shotType },
     wind: { type: 'string', enum: ENUMS.wind },
     mishit: { type: 'string', enum: ENUMS.mishit },
-    intended: { type: 'string', enum: ENUMS.intended },
+    intended: { type: 'string', enum: ENUMS.intended, description: 'shape they were TRYING to hit' },
+    shape: { type: 'string', enum: ENUMS.shape, description: 'what the ball actually did: "sliced it" = slice, "pulled it left" = pull' },
     note: { type: 'string', description: 'anything else worth keeping, max 120 chars' },
   },
   additionalProperties: false,
@@ -68,7 +71,8 @@ export const TOOL = {
             type: { type: 'string', enum: ACTION_TYPES },
             club: { type: 'string', description: 'shot: club name, prefer one from the provided bag list' },
             score: { type: 'integer', minimum: 1, maximum: 15, description: 'score: total strokes on the hole' },
-            n: { type: 'integer', minimum: 0, maximum: 9, description: 'putts / penalty: count' },
+            n: { type: 'integer', minimum: 0, maximum: 9, description: 'putts: count; penalty: penalty strokes, 1 (or 2 if they say two)' },
+            kind: { type: 'string', enum: PENALTY_KINDS, description: 'penalty: hazard (water/penalty area), ob (out of bounds), unplayable, lost' },
             value: { type: 'string', enum: FAIRWAY, description: 'fairway: tee shot result' },
             delta: { type: 'integer', enum: [-1, 1], description: 'nav: +1 next hole, -1 previous hole' },
             hole: { type: 'integer', minimum: 1, maximum: 18, description: 'nav: go to a specific hole' },
@@ -90,14 +94,15 @@ export const SYSTEM_PROMPT = `You are the voice logger inside NoBogeys, a golf G
 Actions:
 - shot {club}: the golfer is about to hit / just hit this club ("7 iron", "driver here", "hitting a 56"). Use a name from the bag list when one matches.
 - score {score}: strokes on the CURRENT hole. Convert relative words with the hole's par: birdie = par-1, par = par, bogey = par+1, double = par+2, triple = par+3, eagle = par-2. "I made a five" = 5.
-- putts {n}, penalty {n} ("in the water", "out of bounds" = 1 unless a number is said), fairway {value: hit|left|right|short|long} for the tee shot.
+- putts {n}; fairway {value: hit|left|right|short|long} for the tee shot.
+- penalty {n, kind}: a penalty / drop while playing the hole. Rules: water or penalty area = 1 stroke, kind "hazard"; unplayable = 1, kind "unplayable"; out of bounds = 1 stroke plus distance (re-tee / replay), n 1, kind "ob"; lost ball = 1 plus distance, n 1, kind "lost". Use n 2 only if they say two penalty strokes. Leave kind out if unclear ("one penalty"). Examples: "I hit it in the water and took a drop" → penalty {n:1, kind:"hazard"}; "out of bounds, re-teeing" → penalty {n:1, kind:"ob"}.
 - nav {delta: 1} next hole, {delta: -1} previous hole, or nav {hole: N} for "go to hole N".
 - undo: "undo", "scratch that", "delete that".
 - aim {where}: where they were aiming ("I was aiming at the left edge" = left-edge, "at the flag" = pin).
 - note {target, ctx}: context about a shot. target "last" (the shot just hit, the default) or "current" (the shot about to be hit, e.g. "this one's from a downhill lie" before hitting). Fill ONLY ctx fields the golfer actually stated or clearly implied; leave the rest out.
    * "don't count this" / "ignore that one" → exclude: true, with reason.
    * "factor that in", "count it a bit", "either don't count it or factor it in" → weight: 0.5 (not exclude), with reason.
-   * Bad lies: lie (fescue, deep-rough, sand, ...), slope (uphill, downhill, ball-above, ball-below), obstruction true for trees/blocked angle, shotType (punch, layup, chip, partial, recovery), wind, mishit (thin, fat, top, shank, toe, heel), intended shape.
+   * Bad lies: lie (fescue, deep-rough, sand, ...), slope (uphill, downhill, ball-above, ball-below), obstruction true for trees/blocked angle, shotType (punch, layup, chip, partial, recovery), wind, mishit (thin, fat, top, shank, toe, heel), shape = what the ball did (slice, hook, push, pull, straight: "I sliced it" = slice, "pulled it left" = pull), intended = the shape they meant to hit.
    * reason: a few words. note: anything else useful, short.
 A single phrase can produce several actions, e.g. "made a five, two putts" → score 5 and putts 2; "7 iron, aiming at the left edge" → shot and aim.
 
@@ -173,7 +178,7 @@ export function sanitizeActions(raw, bag) {
       case 'shot': { const club = canonClub(a.club, bag); if (club) r = { type: 'shot', club }; break; }
       case 'score': { const s = int(a.score, 1, 15); if (s != null && Number.isInteger(Number(a.score))) r = { type: 'score', score: s }; break; }
       case 'putts': { const n = int(a.n, 0, 9); if (n != null) r = { type: 'putts', n }; break; }
-      case 'penalty': { const n = int(a.n ?? 1, 0, 9); if (n != null) r = { type: 'penalty', n }; break; }
+      case 'penalty': { const n = int(a.n ?? 1, 1, 2); if (n != null) r = { type: 'penalty', n, kind: PENALTY_KINDS.includes(a.kind) ? a.kind : null }; break; }
       case 'fairway': if (FAIRWAY.includes(a.value)) r = { type: 'fairway', value: a.value }; break;
       case 'nav': {
         const h = int(a.hole, 1, 18), d = Number(a.delta);

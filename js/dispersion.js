@@ -44,6 +44,9 @@
  *   ball went > 1.3× that aim AND ≥ 85% of the club distance (stale target) → treated as a full shot to the club's distance.
  *   ctx.endApprox (end set to green centre, no usable GPS) → no distance learning, lateral weight ≤ 0.3.
  *   Each extracted shot carries wDist / wLat (the weights the model actually uses).
+ *   PENALTIES (v5): shots[] may hold markers {type:'penalty', strokes, kind, pos (drop spot)}; they are skipped,
+ *   and their pos is never used as the previous shot's end. A shot with ctx.penalty ('hazard'|'ob'|...) is
+ *   excluded from distance; its lateral counts only if the user gave an explicit end. ctx.shape is kept (no math yet).
  *   ctx.mishit counts normally (it may well be classified a clunker).
  *   Not yet used by the math but stored: lie (other values), slope, wind, intended shape, note, transcript.
  *
@@ -179,6 +182,7 @@
   const NO_DIST = ['partial', 'layup', 'chip', 'punch', 'recovery'];
   const NO_LAT = ['chip', 'punch', 'recovery'];
   const BAD_LIE = ['deep-rough', 'fescue', 'sand'];
+  const isMarker = s => s && s.type === 'penalty';
   function shotWeight(ctx, pos) {
     ctx = ctx || {};
     if (ctx.exclude) return 0;
@@ -206,15 +210,18 @@
       for (const hk of Object.keys(me)) {
         const hs = me[hk], shots = (hs && hs.shots) || [], hole = +hk;
         for (let i = 0; i < shots.length; i++) {
-          const s = shots[i]; if (!s) continue;
+          const s = shots[i]; if (!s || isMarker(s)) continue;     // penalty markers are not shots
           const club = canon(s.club); if (!club || club === 'Putter') continue;
           const from = isPt(s.pos) ? s.pos : null; if (!from) continue;
           const nx = shots[i + 1];
-          const end = isPt(s.end) ? s.end : (nx && isPt(nx.pos) ? nx.pos : null); if (!end) continue;
+          const ctx = s.ctx || {};
+          // implied end = next shot's pos, but NEVER across a penalty marker (that pos is the drop spot) and never for a
+          // shot flagged ctx.penalty (it ended in a hazard/OB): those need an explicit end (user tap) or are skipped.
+          const implied = !ctx.penalty && nx && !isMarker(nx) && isPt(nx.pos) ? nx.pos : null;
+          const end = isPt(s.end) ? s.end : implied; if (!end) continue;
           const dist = yards(from, end);
           if (!(dist >= 5)) continue;                       // re-tee / double tap / no movement → no usable end
           const expected = BD[club];
-          const ctx = s.ctx || {};
           let aim = isPt(s.aim) ? s.aim : null, aimKind = aim ? (s.aimKind || 'target') : null;
           if (!aim) { const gc = greenCenter(r, course, hole); if (gc) { aim = gc; aimKind = 'green'; } }
           let intended = expected, partial = false;
@@ -233,12 +240,12 @@
             else if (dist >= 0.4 * expected) latN = lateral * expected / dist;
           }
           const approx = !!ctx.endApprox;
-          const forDist = !partial && !approx && !NO_DIST.includes(ctx.shotType);
+          const forDist = !partial && !approx && !ctx.penalty && !NO_DIST.includes(ctx.shotType);
           const forLat = latN != null && !NO_LAT.includes(ctx.shotType);
           out.push({
             id: s.id || null, club, clubRaw: s.club, from, end, aim, aimKind, dist, expected, intended,
             along: dist - intended, lateral, latN, weight, excluded: weight === 0,
-            partial, forDist, forLat, endApprox: approx,
+            partial, forDist, forLat, endApprox: approx, penalty: ctx.penalty || null,
             wDist: forDist ? weight : 0, wLat: forLat ? (approx ? Math.min(weight, 0.3) : weight) : 0,
             ctx, t: s.t || null, roundId: r.id || null, date: r.date || null, hole
           });
@@ -246,6 +253,35 @@
       }
     }
     return out;
+  }
+
+  /* fairwayResult(teeShot, hole) → 'hit'|'left'|'right'|null.
+   * hit = shot.end inside any mapped fairway polygon; otherwise left/right of the hole line (nearest segment of
+   * hole.line, else tee→green centre). null when the shot has no end or the hole has no fairway mapped. */
+  function inPoly(o, poly, p) {
+    const q = toXY(o, p); let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const a = toXY(o, poly[i]), b = toXY(o, poly[j]);
+      if ((a.y > q.y) !== (b.y > q.y) && q.x < (b.x - a.x) * (q.y - a.y) / (b.y - a.y) + a.x) inside = !inside;
+    }
+    return inside;
+  }
+  function fairwayResult(shot, hole) {
+    const end = shot && isPt(shot.end) ? shot.end : null; if (!end || !hole) return null;
+    const polys = (hole.fairway || []).map(r => (r || []).filter(isPt)).filter(r => r.length > 2);
+    if (!polys.length) return null;
+    if (polys.some(r => inPoly(end, r, end))) return 'hit';
+    let line = (hole.line || []).filter(isPt);
+    if (line.length < 2) { const a = isPt(hole.tee) ? hole.tee : (shot && isPt(shot.pos) ? shot.pos : null); line = a && isPt(hole.center) ? [a, hole.center] : []; }
+    if (line.length < 2) return null;
+    let best = null;
+    for (let i = 0; i < line.length - 1; i++) {
+      const a = toXY(end, line[i]), b = toXY(end, line[i + 1]), dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy || 1;
+      const t = Math.max(0, Math.min(1, -(a.x * dx + a.y * dy) / L2)), d = Math.hypot(a.x + t * dx, a.y + t * dy);
+      if (!best || d < best.d) best = { d, i };
+    }
+    const lat = offsets(line[best.i], line[best.i + 1], end).lateral;
+    return lat >= 0 ? 'right' : 'left';
   }
 
   /* ---------- learning ---------- */
@@ -338,7 +374,7 @@
 
   const NBDisp = {
     CLUBS, canon, defaultBag, fullBag, prior, extractShots, model, models, ellipse, mapDispersion, suggestClub, label,
-    shotWeight, bearing, offsets, toXY, fromXY, kCov,
+    fairwayResult, shotWeight, bearing, offsets, toXY, fromXY, kCov,
     K: { K_SD, K_MEAN, K_BIAS, K_CLUNK, WARMUP, CLUNK_Z, SHORT_TOL }
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = NBDisp;

@@ -26,3 +26,11 @@ async def stubify(page, voice=True):
 async def shot(page, name):
     await page.wait_for_timeout(500)
     await page.screenshot(path=f'{OUT}/{name}.png'); print('shot', name)
+
+async def safearea(page, top=59, bottom=34):
+    """Emulate an iPhone notch/home-indicator (Chrome has no env(safe-area-inset-*)): override the app's --sat/--sab tokens
+    before any app script runs, then reload so the map mounts with the real chrome sizes."""
+    await page.add_init_script(f"""(()=>{{const s=document.createElement('style');s.textContent=':root{{--sat:{top}px!important;--sab:{bottom}px!important}}';
+      const add=()=>(document.head||document.documentElement).appendChild(s);
+      if(document.documentElement)add();else document.addEventListener('DOMContentLoaded',add)}})()""")
+    await page.reload(); await page.wait_for_timeout(1200)

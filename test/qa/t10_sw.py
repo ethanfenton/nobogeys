@@ -34,7 +34,7 @@ async def main():
         await page.evaluate("NBApp.go(7)"); await page.wait_for_timeout(1500)
         await page.screenshot(path=f'{SH}/sw_offline_h7_unvisited.png')
         # score while offline then reload offline
-        await page.evaluate("NBApp.go(4)"); await page.click('#scoreBtn'); await page.click('#ssScore .chip[data-v="5"]'); await page.evaluate("NBApp.closeSheets()")
+        await page.evaluate("NBApp.go(4)"); await page.click('#scoreBtn'); await page.click('#scPlus'); await page.click('#scMinus'); await page.wait_for_timeout(300); await page.evaluate("NBApp.closeSheets()")  # v5 stepper: par 5 -> 6 -> 5
         await page.reload(); await page.wait_for_timeout(2500)
         print('offline reload keeps score:', await page.evaluate("JSON.stringify(NBApp.state.round.scores.me['4'])"))
         print('errors', [e for e in errors if 'INTERNET_DISCONNECTED' not in e][:6])

@@ -74,50 +74,42 @@
       <span class="hb-num num" id="hNum">–</span>
       <span class="hb-meta">
         <span class="hb-par" id="hPar">Par –</span>
-        <span class="hb-sub" id="hSub">No course</span>
+        <span class="hb-sub"><b class="num hb-topar" id="tpVal">E</b> <span id="tpThru">thru 0</span></span>
       </span>
     </button>
-    <div class="hb-score" id="hbScore" aria-live="polite">
-      <span class="num hb-topar" id="tpVal">E</span>
-      <span class="hb-thru" id="tpThru">thru 0</span>
+    <div class="hb-dist" aria-live="polite">
+      <span class="num hb-yds" id="rfC">–</span>
+      <span class="hb-from"><i class="dot" id="gpsDot"></i><span id="rfNoteTxt">to middle</span></span>
     </div>
     <button id="nextHole" class="hb-nav" aria-label="Next hole"><svg class="ic"><use href="#i-chev-r"/></svg></button>
   </header>
 
   <button id="nudge" class="nudge glass hide"></button>
-
   <div id="hint" class="hint hide" aria-hidden="true"><svg class="ic"><use href="#i-target"/></svg>Drag on the map to measure</div>
-
+  <div id="banner" class="banner hide" role="status"><span id="bannerTxt"></span><button id="bannerX" class="toast-act">Cancel</button></div>
   <div class="rail" id="rail">
-    <button id="viewBtn" class="rail-btn glass" aria-label="Green view"><svg class="ic"><use href="#i-green"/></svg><span>Green</span></button>
-    <button id="tagBtn" class="rail-btn glass" aria-label="Shots on this hole"><svg class="ic"><use href="#i-club"/></svg><span>Shots</span><b class="rail-badge rail-badge-ink num hide" id="shotCount"></b></button>
-    <button id="hazBtn" class="rail-btn glass hide" aria-label="Hazards"><svg class="ic"><use href="#i-warn"/></svg><span>Hazards</span><b class="rail-badge num" id="hazCount"></b></button>
     <button id="resetBtn" class="rail-btn glass rail-reset hide" aria-label="Reset measurement"><svg class="ic"><use href="#i-x"/></svg><span>Clear</span></button>
   </div>
 
-  <div id="rf" class="rf glass" aria-live="polite">
-    <div class="rf-row"><span class="rf-lab">Back</span><span class="num rf-sm" id="rfB">–</span></div>
-    <div class="rf-main"><span class="num rf-big" id="rfC">–</span></div>
-    <div class="rf-row"><span class="rf-lab">Front</span><span class="num rf-sm" id="rfF">–</span></div>
-    <div class="rf-note" id="rfNote"><i class="dot" id="gpsDot"></i><span id="rfNoteTxt">From tee</span></div>
+  <div class="dock" id="dock">
+    <div id="attr" class="attr">Imagery © Esri, Maxar, Earthstar Geographics · © OpenStreetMap contributors</div>
+    <div class="dock-row clubstrip" id="clubStrip" aria-label="Choose a club">
+      <button id="dispToggle" class="disp-tog glass" aria-pressed="true" aria-label="Show dispersion"><svg class="ic"><use href="#i-eye"/></svg><span>Dispersion</span></button>
+      <div class="club-chips" id="clubChips"></div>
+    </div>
+    <div class="dock-row confirm-row hide" id="confirmRow">
+      <button id="selCancel" class="sel-x glass" aria-label="Cancel club"><svg class="ic"><use href="#i-x"/></svg></button>
+      <button id="selGo" class="btn btn-primary btn-grow sel-go"><svg class="ic"><use href="#i-club"/></svg><span id="selTxt">Hit from here</span></button>
+    </div>
+    <div class="dock-row actionbar" id="actionbar">
+      <button id="scoreBtn" class="score-btn">
+        <span class="sb-badge num" id="sbVal">–</span>
+        <span class="sb-txt"><span class="sb-title" id="sbTitle">Hole</span><span class="sb-sub" id="sbSub"></span></span>
+        <svg class="ic sb-chev" aria-hidden="true"><use href="#i-chev-d" transform="rotate(180 12 12)"/></svg>
+      </button>
+      <button id="micBtn" class="mic-btn" aria-label="Voice command"><svg class="ic"><use href="#i-mic"/></svg></button>
+    </div>
   </div>
-
-
-  <div class="clubstrip" id="clubStrip" aria-label="Log a shot">
-    <div class="disp-chip glass" id="dispChip"><button id="dispToggle" aria-pressed="true" aria-label="Show dispersion"><svg class="ic"><use href="#i-eye"/></svg><span id="dispLab">–</span></button><button id="dispPick" aria-label="Preview another club"><svg class="ic"><use href="#i-chev-d"/></svg></button></div>
-    <div class="club-chips" id="clubChips"></div>
-  </div>
-
-  <div class="actionbar" id="actionbar">
-    <button id="scoreBtn" class="score-btn">
-      <span class="sb-badge num" id="sbVal">–</span>
-      <span class="sb-txt"><span class="sb-title" id="sbTitle">Enter score</span><span class="sb-sub" id="sbSub">Hole 1</span></span>
-      <svg class="ic sb-chev" aria-hidden="true"><use href="#i-chev-d" transform="rotate(180 12 12)"/></svg>
-    </button>
-    <button id="micBtn" class="mic-btn" aria-label="Voice command"><svg class="ic"><use href="#i-mic"/></svg></button>
-  </div>
-
-  <div id="attr" class="attr">Imagery © Esri, Maxar, Earthstar Geographics · © OpenStreetMap contributors</div>
 
   <div id="emptyPlay" class="empty hide">
     <svg class="empty-art" viewBox="0 0 400 400" aria-hidden="true"><g fill="none" stroke="currentColor"><circle cx="200" cy="200" r="190" stroke-opacity=".10"/><circle cx="200" cy="200" r="140" stroke-opacity=".14"/><circle cx="200" cy="200" r="90" stroke-opacity=".2"/><circle cx="200" cy="200" r="40" stroke-opacity=".3"/></g><circle cx="200" cy="200" r="6" fill="var(--accent)"/></svg>
@@ -251,33 +243,33 @@
     <div class="ss-title-wrap"><div class="ss-title" id="ssTitle">Hole 1</div><div class="ss-sub" id="ssSub">Par 4</div></div>
     <button class="icon-btn" id="ssNext" aria-label="Next hole"><svg class="ic"><use href="#i-chev-r"/></svg></button>
   </div>
-  <div class="ss-block">
-    <div class="ss-lab"><span>Score</span><span class="ss-name" id="ssName"></span></div>
-    <div class="chips chips-score" id="ssScore" role="radiogroup" aria-label="Score"></div>
+  <div class="tee-row">
+    <button class="btn btn-sm tee-pick" id="teePickBtn"><svg class="ic"><use href="#i-flag"/></svg><span id="teeLab">Tees</span><svg class="ic"><use href="#i-chev-d"/></svg></button>
+    <button class="btn btn-sm tee-move" id="teeMoveBtn"><svg class="ic"><use href="#i-loc"/></svg>Move tee</button>
+    <span class="tee-moved hide" id="teeMoved">Tee moved</span>
   </div>
-  <div class="ss-block">
-    <div class="ss-lab"><span>Putts</span></div>
-    <div class="chips chips-putts" id="ssPutts" role="radiogroup" aria-label="Putts"></div>
-  </div>
-  <div class="ss-split">
-    <div class="ss-block" id="ssFwBlock">
-      <div class="ss-lab"><span>Fairway</span></div>
-      <div class="seg" id="ssFw" role="radiogroup" aria-label="Fairway">
-        <button data-fw="left" aria-label="Missed left"><svg class="ic"><use href="#i-arrow-l"/></svg></button>
-        <button data-fw="hit" aria-label="Hit fairway"><svg class="ic"><use href="#i-arrow-u"/></svg></button>
-        <button data-fw="right" aria-label="Missed right"><svg class="ic"><use href="#i-arrow-r"/></svg></button>
-      </div>
+  <div class="steppers">
+    <div class="step-big" id="scoreStep">
+      <span class="step-lab">Score</span>
+      <div class="step-ctl"><button id="scMinus" aria-label="One less stroke"><svg class="ic"><use href="#i-minus"/></svg></button>
+        <span class="step-val"><span class="num" id="scVal">–</span><small id="scName"></small></span>
+        <button id="scPlus" aria-label="One more stroke"><svg class="ic"><use href="#i-plus"/></svg></button></div>
     </div>
-    <div class="ss-block">
-      <div class="ss-lab"><span>Penalties</span></div>
-      <div class="stepper" id="ssPen">
-        <button id="penMinus" aria-label="One less penalty"><svg class="ic"><use href="#i-minus"/></svg></button>
-        <span class="num" id="penVal">0</span>
-        <button id="penPlus" aria-label="One more penalty"><svg class="ic"><use href="#i-plus"/></svg></button>
-      </div>
+    <div class="step-big" id="puttStep">
+      <span class="step-lab">Putts</span>
+      <div class="step-ctl"><button id="ptMinus" aria-label="One less putt"><svg class="ic"><use href="#i-minus"/></svg></button>
+        <span class="step-val"><span class="num" id="ptVal">–</span><small id="ptName"></small></span>
+        <button id="ptPlus" aria-label="One more putt"><svg class="ic"><use href="#i-plus"/></svg></button></div>
     </div>
   </div>
-  <div class="ss-shots" id="ssShots"></div>
+  <div class="ss-lab ss-shots-lab"><span>Shots</span><span class="ss-hint" id="ssShotHint"></span></div>
+  <div class="shot-list" id="shotList"></div>
+  <div class="pen-wrap">
+    <button class="btn btn-sm pen-btn" id="penBtn"><svg class="ic"><use href="#i-warn"/></svg>Penalty / drop</button>
+    <div class="pen-choices hide" id="penChoices">
+      <button data-k="hazard" data-n="1">Hazard <b>+1</b></button><button data-k="ob" data-n="1">OB / lost <b>+1</b></button><button data-k="unplayable" data-n="1">Unplayable <b>+1</b></button><button data-k="ob" data-n="2">Drop <b>+2</b></button>
+    </div>
+  </div>
   <div class="ss-foot">
     <button class="btn btn-icon btn-tonal" id="ssMic" aria-label="Voice command"><svg class="ic"><use href="#i-mic"/></svg></button>
     <button class="btn btn-primary btn-grow" id="ssDone">Next hole</button>
@@ -293,8 +285,6 @@
 <div id="clubSheet" class="sheet hide" role="dialog" aria-modal="true" aria-label="Tag shot">
   <div class="sheet-grip" aria-hidden="true"></div>
   <div class="sheet-head"><div><h2 class="sheet-title" id="clubTitle">Shots</h2><p class="sheet-sub" id="clubSub">Marks where you're standing</p></div><button class="icon-btn" data-close aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div>
-  <div class="shot-list" id="shotList"></div>
-  <div class="ss-lab" id="clubGridLab"><span>Add a shot from here</span></div>
   <div class="club-grid" id="clubGrid"></div>
 </div>
 
@@ -317,7 +307,7 @@
   <div class="sheet-grip" aria-hidden="true"></div>
   <h2 class="sheet-title" id="askTitle"></h2>
   <p class="ask-body" id="askBody"></p>
-  <div class="ask-btns"><button class="btn btn-primary btn-block" id="askOk"></button><button class="btn btn-ghost btn-block" id="askCancel">Cancel</button></div>
+  <div class="ask-btns"><button class="btn btn-primary btn-block" id="askOk"></button><button class="btn btn-block btn-danger-soft hide" id="askAlt"></button><button class="btn btn-ghost btn-block" id="askCancel">Cancel</button></div>
 </div>
 
 <div id="roundSheet" class="sheet hide" role="dialog" aria-modal="true" aria-labelledby="rsTitle">
@@ -335,6 +325,24 @@
   <div class="group bag-group"><div class="cell cell-input"><label for="bagHcp" class="cell-label">Handicap</label><input id="bagHcp" inputmode="decimal" placeholder="e.g. 18.4"></div></div>
   <div class="group bag-group" id="bagList"></div>
   <button class="btn btn-ghost btn-block" id="bagReset">Reset to typical for my handicap</button>
+</div>
+
+<div id="teeSheet" class="sheet hide" role="dialog" aria-modal="true" aria-labelledby="teeTitle">
+  <div class="sheet-grip" aria-hidden="true"></div>
+  <div class="sheet-head"><div><h2 class="sheet-title" id="teeTitle">Tees</h2><p class="sheet-sub" id="teeSub">Yardages and tee spots for the set you play</p></div><button class="icon-btn" data-close aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div>
+  <div class="group" id="teeList"></div>
+  <div class="loadbox hide" id="teeLoad"><div class="progress"><i id="teeBar"></i></div><p class="cell-sub" id="teeMsg"></p></div>
+</div>
+
+<div id="moveTeeSheet" class="sheet hide" role="dialog" aria-modal="true" aria-labelledby="mtTitle">
+  <div class="sheet-grip" aria-hidden="true"></div>
+  <div class="sheet-head"><div><h2 class="sheet-title" id="mtTitle">Move the tee</h2><p class="sheet-sub" id="mtSub">When the tee box isn’t where the map says</p></div><button class="icon-btn" data-close aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div>
+  <div class="group">
+    <button class="cell cell-btn" id="mtHere"><svg class="ic cell-ic"><use href="#i-loc"/></svg><span class="cell-main"><span class="cell-title">Use my location</span><span class="cell-sub" id="mtHereSub">Stand on the tee you’re playing</span></span></button>
+    <button class="cell cell-btn" id="mtTap"><svg class="ic cell-ic"><use href="#i-target"/></svg><span class="cell-main"><span class="cell-title">Tap the map</span><span class="cell-sub">Your next tap on the map sets the tee</span></span></button>
+    <label class="cell" for="mtKeep"><span class="cell-main"><span class="cell-title">Keep for this course</span><span class="cell-sub">Off: just for today’s round</span></span><input type="checkbox" id="mtKeep" class="switch" role="switch"></label>
+  </div>
+  <button class="btn btn-ghost btn-block hide" id="mtReset">Reset to the mapped tee</button>
 </div>
 
 <div id="shotBar" class="shotbar hide" role="status" aria-live="polite">

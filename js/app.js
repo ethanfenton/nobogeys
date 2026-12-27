@@ -84,27 +84,36 @@ function normCourse(c){if(!c||!Array.isArray(c.holes))return c||null;
   c.holes.forEach((h,i)=>{h.n=numOr(h.n)??i+1;h.par=numOr(h.par);h.yards=numOr(h.yards);h.si=numOr(h.si)});return c}
 const cname=(c=course)=>String((c&&c.name)||'Course').replace(/\s*\(.*\)$/,'');
 const sameId=(a,b)=>a!=null&&b!=null&&String(a)===String(b);
-const hole=(n=cur)=>course&&course.holes.find(h=>+h.n===+n);
+const baseHole=(n=cur)=>course&&course.holes.find(h=>+h.n===+n);
+/* the hole as played today: tee-set card numbers + tee spot, and a manual tee move (round first, then course) */
+function teeSetName(){return(round&&round.tee)||(course&&NBStore.pref('tee:'+course.id,null))||(course&&course.tee)||''}
+function teeOverride(n){const r=round&&round.teeOverrides&&round.teeOverrides[n];if(r)return{...r,scope:'round'};const c=course&&course.teeOverrides&&course.teeOverrides[n];return c?{...c,scope:'course'}:null}
+function hole(n=cur){const b=baseHole(n);if(!b)return null;const name=teeSetName(),ts=name&&course.teeSets&&course.teeSets[name]&&course.teeSets[name].holes&&course.teeSets[name].holes[b.n],ov=teeOverride(b.n);
+  if(!ts&&!ov)return b;const h={...b};
+  if(ts){if(numOr(ts.par)!=null)h.par=numOr(ts.par);if(numOr(ts.yards)!=null)h.yards=numOr(ts.yards);if(numOr(ts.si)!=null)h.si=numOr(ts.si);if(ts.tee)h.tee=ts.tee}
+  if(ov)h.tee={lat:ov.lat,lon:ov.lon};
+  if(h.tee!==b.tee&&h.tee){h.line=b.line&&b.line.length>1?[h.tee,...b.line.slice(1)]:(b.center?[h.tee,b.center]:[]);h.teeMoved=!!ov}
+  return h}
 const hasScores=r=>!!(r&&r.scores&&Object.values(r.scores[ME]||{}).some(s=>s&&s.score!=null));
 const hasShots=r=>!!(r&&r.scores&&Object.values(r.scores[ME]||{}).some(s=>s&&s.shots&&s.shots.length));
-const pars=()=>Object.fromEntries((course?course.holes:[]).map(h=>[h.n,h.par]));
+const pars=()=>Object.fromEntries((course?course.holes:[]).map(h=>[h.n,hole(h.n).par]));
 function newRound(){const p=prof();
   /* last line of defence: an unsaved round with scores is filed under Stats before anything replaces it */
   if(round&&hasScores(round)&&!isSaved()){const c=course&&sameId(round.courseId,course.id)?course:null,r=JSON.parse(JSON.stringify(round));
     if(c){r.pars=Object.fromEntries(c.holes.map(h=>[h.n,h.par]));r.centers=Object.fromEntries(c.holes.map(h=>[h.n,h.center]));r.sis=Object.fromEntries(c.holes.map(h=>[h.n,h.si??null]))}
     r.pars=r.pars||{};rounds=rounds.filter(x=>x.id!==r.id).concat(r);safe(NBStore.saveFinishedRound(r))}
-  round={id:'r'+Date.now(),date:today(),courseId:course.id,courseName:course.name,tee:course.tee||'',players:[{id:ME,name:p.name||'Me',hcp:p.hcp||''}],scores:{[ME]:{}}};
+  round={id:'r'+Date.now(),date:today(),courseId:course.id,courseName:course.name,tee:NBStore.pref('tee:'+course.id,null)||course.tee||'',players:[{id:ME,name:p.name||'Me',hcp:p.hcp||''}],scores:{[ME]:{}}};
   cur=1;undo=[];persist()}
 function ensureRound(){if(course&&(!round||!sameId(round.courseId,course.id)||!round.scores||!round.scores[ME]))newRound()}
 function S(n=cur){const sc=round.scores[ME];return sc[n]||(sc[n]={score:null,putts:null,fw:null,pen:0,shots:[]})}
 const peek=(n=cur)=>(round&&round.scores[ME][n])||{};
 const isSaved=()=>!!(round&&rounds.some(r=>r.id===round.id));
 function finishedCopy(c=course){const r=JSON.parse(JSON.stringify(round));
-  r.pars=Object.fromEntries(c.holes.map(h=>[h.n,h.par]));r.centers=Object.fromEntries(c.holes.map(h=>[h.n,h.center]));
+  r.pars=Object.fromEntries(c.holes.map(h=>[h.n,(c===course?hole(h.n):h).par]));r.centers=Object.fromEntries(c.holes.map(h=>[h.n,h.center]));
   r.sis=Object.fromEntries(c.holes.map(h=>[h.n,h.si??null]));   // stroke index per hole: needed later for handicap strokes / skins
   return r}
 /* edits to a round that is already saved (fixing hole 3 after Finish) update the saved copy too */
-function persist(){if(round){safe(NBStore.saveRound(round));if(isSaved()&&course&&round.courseId===course.id)safe(NBStore.saveFinishedRound(finishedCopy()))}NBStore.setPref('hole',cur)}
+function persist(){if(round){if(typeof deriveFw==='function')for(const n of Object.keys(round.scores[ME]||{}))deriveFw(+n);safe(NBStore.saveRound(round));if(isSaved()&&course&&round.courseId===course.id)safe(NBStore.saveFinishedRound(finishedCopy()))}NBStore.setPref('hole',cur)}
 /* before anything replaces the current round (new round, other course, demo, import, new day), file it under Stats */
 async function archiveRound(){
   if(!round||!round.scores||isSaved())return false;
@@ -120,7 +129,8 @@ function renderAll(){if(view==='play')renderPlay();if(view==='card')renderCard()
 const intIn=(v,lo,hi)=>{const n=typeof v==='number'?v:typeof v==='string'&&/^\s*-?\d+\s*$/.test(v)?+v:NaN;return Number.isInteger(n)&&n>=lo&&n<=hi?n:null};
 const FW_OK=['hit','left','right'];
 const ENUMS={lie:['tee','fairway','first-cut','rough','deep-rough','fescue','sand','hardpan','divot','pine-straw','other'],slope:['flat','uphill','downhill','ball-above','ball-below'],
-  shotType:['full','partial','punch','chip','layup','recovery'],wind:['none','into','down','left-to-right','right-to-left'],mishit:['thin','fat','top','shank','toe','heel'],intended:['draw','fade','straight']};
+  shotType:['full','partial','punch','chip','layup','recovery'],wind:['none','into','down','left-to-right','right-to-left'],mishit:['thin','fat','top','shank','toe','heel'],intended:['draw','fade','straight'],
+  shape:['slice','hook','push','pull','straight'],penalty:['hazard','ob','unplayable','lost']};
 const str=(v,n)=>typeof v==='string'?v.replace(/[\u0000-\u001f]/g,' ').slice(0,n):undefined;
 function cleanCtx(c){if(!c||typeof c!=='object')return{};const o={};
   if(typeof c.exclude==='boolean')o.exclude=c.exclude;if(typeof c.obstruction==='boolean')o.obstruction=c.obstruction;
@@ -134,7 +144,7 @@ function sanitizeActions(list){const N=course?course.holes.length:18,out=[];
       case 'shot':{const c=canonClub(a.club);if(c)out.push({type:'shot',club:c});break}
       case 'score':{const v=intIn(a.score,1,15);if(v!=null)out.push({type:'score',score:v});break}
       case 'putts':{const v=intIn(a.n,0,6);if(v!=null)out.push({type:'putts',n:v});break}
-      case 'penalty':{const v=intIn(a.n,0,4);if(v!=null)out.push({type:'penalty',n:v});break}
+      case 'penalty':{const v=intIn(a.n,1,2);if(v!=null)out.push({type:'penalty',n:v,kind:['hazard','ob','unplayable','lost'].includes(a.kind)?a.kind:'hazard'});break}
       case 'fairway':if(FW_OK.includes(a.value))out.push({type:'fairway',value:a.value});break;
       case 'nav':{const h=intIn(a.hole,1,N),d=intIn(a.delta,-1,1);if(h!=null)out.push({type:'nav',hole:h});else if(d)out.push({type:'nav',delta:d});break}
       case 'undo':out.push({type:'undo'});break;
@@ -178,16 +188,16 @@ function mountMap(){
   if(!window.NBMap){$('mapFallback').textContent='Map unavailable: js/map.js did not load.';$('mapFallback').classList.remove('hide');return}
   /* keep the hole clear of the floating chrome: top bar above, distance card + action bar below */
   const H=window.innerHeight,hb=$('holebar').getBoundingClientRect(),ab=$('clubStrip').getBoundingClientRect();
-  const padTop=Math.round((hb.bottom||74)+34),padBottom=Math.round(H-(ab.top||H-150)+16);
+  const padTop=Math.round((hb.bottom||74)+30),padBottom=Math.round(H-(ab.top||H-130)+8);
   try{NBMap.mount($('map'),{tileURL:u=>NBStore.tileURL(u),cacheTile:u=>NBStore.cacheTile(u),padTop,padBottom,padSide:18,labelAvoid:()=>{const r=$('rail');return r?[r.getBoundingClientRect()]:[]},onMeasure:m=>{
       const ko=o=>o?o.kind+o.lat.toFixed(6)+o.lon.toFixed(6):'',moved=ko(m.origin)!==ko(measure&&measure.origin);
       const tk=x=>x&&x.target?x.target.lat.toFixed(6)+x.target.lon.toFixed(6):'',tmoved=tk(m)!==tk(measure);
-      measure=m;if(relocate&&m.mode==='target'&&m.target){finishRelocate(m.target);return}renderMeasure();if(moved&&view==='play'&&course){renderRF();renderStrip()}if((moved||tmoved)&&view==='play'&&course)renderDisp()}});mapOK=true}
+      measure=m;if(relocate&&m.mode==='target'&&m.target){finishRelocate(m.target);return}if(teeTap&&m.mode==='target'&&m.target){finishTeeTap(m.target);return}renderMeasure();if(moved&&view==='play'&&course){renderRF();renderStrip()}if((moved||tmoved)&&view==='play'&&course)renderDisp()}});mapOK=true}
   catch(e){console.warn('map mount failed',e);$('mapFallback').textContent='Map failed to start.';$('mapFallback').classList.remove('hide')}
 }
 function syncMap(){
-  if(!mapOK||!course)return;const h=hole();if(!h)return;const key=course.id+':'+cur;
-  if(key!==shownKey){shownKey=key;measure=null;try{NBMap.showHole(h);if(NBMap.measure)measure=NBMap.measure()}catch(e){console.warn(e)}$('viewBtn').setAttribute('aria-pressed','false');renderMeasure()}
+  if(!mapOK||!course)return;const h=hole();if(!h)return;const key=course.id+':'+cur+':'+(h.tee?h.tee.lat.toFixed(6)+','+h.tee.lon.toFixed(6):'');
+  if(key!==shownKey){shownKey=key;measure=null;try{NBMap.showHole(h);if(NBMap.measure)measure=NBMap.measure()}catch(e){console.warn(e)}renderMeasure()}
   try{NBMap.setShots(peek().shots||[])}catch(e){}
 }
 /* the map decides where measuring starts (you, the tee, or a dragged marker); the rangefinder and hazards
@@ -211,38 +221,24 @@ function renderPlay(){
   ensureRound();const h=hole()||course.holes[0];
   /* header */
   $('hNum').textContent=cur;
-  $('hPar').textContent='Par '+(h.par??'–');
-  $('hSub').textContent=[h.yards?R(h.yards)+' yds':null,h.si?'HCP '+h.si:null].filter(Boolean).join(' · ')||cname();
+  $('hPar').textContent=['Par '+(h.par??'–'),h.si?'HCP '+h.si:null].filter(Boolean).join(' · ');
   $('prevHole').disabled=cur<=1;$('nextHole').disabled=cur>=course.holes.length;
   const sm=C().summary(round.scores[ME],pars());
   $('tpVal').textContent=sm.thru?C().fmtToPar(sm.toPar):'E';$('tpVal').classList.toggle('under',sm.thru>0&&sm.toPar<0);
-  $('tpThru').textContent=sm.thru?(sm.thru===course.holes.length?'Final':'Thru '+sm.thru):'Thru 0';
+  $('tpThru').textContent=sm.thru?(sm.thru===course.holes.length?'final':'thru '+sm.thru):'thru 0';
   syncMap();renderRF();renderScoreBtn();renderStrip();renderDisp();renderShotDots();
 }
+/* top bar: the one big number, distance to the middle of the green from wherever measuring starts */
 function renderRF(){
   const h=hole();if(!h)return;const o=origin(),ok=onHole(),kind=(mOrigin()||{}).kind||(ok?'me':'tee');
-  const d=p=>o&&p?R(C().yards(o,p)):null,noMap=!(h.center||h.front||h.back);
-  const c=noMap?R(h.yards):d(h.center);
-  $('rf').classList.toggle('nomap',noMap);
-  $('rfC').textContent=dash(c);$('rfF').textContent=dash(d(h.front));$('rfB').textContent=dash(d(h.back));
-  const dot=$('gpsDot');dot.className='dot'+(ok?' ok':me?'':' warn');
-  $('rfNoteTxt').textContent=noMap?'Card length · no map':kind==='me'?(me&&me.demo?'Demo position':`From you · ±${Math.max(1,R(((me&&me.acc)||4)*1.094))}`):
-    kind==='custom'?'From your marker':!me?(gpsErr==='Location off'?'From tee · GPS off':'From tee · no GPS yet'):'From tee · off hole';
-  $('viewBtn').classList.toggle('hide',noMap);
-  renderHazards();checkHole();
+  const noMap=!h.center,c=noMap?R(h.yards):(o?R(C().yards(o,h.center)):null);
+  $('rfC').textContent=dash(c);
+  const dot=$('gpsDot');dot.className='dot'+(ok?' ok':me?'':' warn');dot.classList.toggle('hide',!ok&&!!me);
+  $('rfNoteTxt').textContent=noMap?'card yds':kind==='me'?(me&&me.demo?'demo spot':'to middle'):kind==='custom'?'from marker':'from tee';
+  checkHole();
 }
 function hazList(){const h=hole(),o=origin();if(!h||!o)return[];
   return[...C().hazards(o,h.center,h.bunkers||[],'Bunker'),...C().hazards(o,h.center,h.water||[],'Water')].sort((a,b)=>a.reach-b.reach)}
-const SIDE={left:'Left',right:'Right',center:'Middle'};
-function renderHazards(){
-  const list=hazList();$('hazBtn').classList.toggle('hide',!list.length);$('hazCount').textContent=list.length||'';
-}
-$('hazBtn').onclick=()=>{const list=hazList();
-  $('hazSub').textContent=(onHole()?'From where you stand':'From the tee')+' · hole '+cur;
-  $('hazList').innerHTML=list.length?`<div class="hl-row hl-head"><span></span><span>Hazard</span><span style="text-align:right">Reach</span><span style="text-align:right">Carry</span></div>`+
-    list.map(z=>`<div class="hl-row"><i class="i-${z.kind.toLowerCase()}"></i><span class="k"><b>${z.kind}</b><span>${z.side==='center'?'In line':z.side==='left'?'Left side':'Right side'}</span></span><span class="num">${z.reach}</span><span class="num">${z.carry}</span></div>`).join('')
-    :'<p class="haz-empty">No mapped hazards between here and the green.</p>';
-  openSheet('hazSheet')};
 function renderMeasure(){
   const m=measure,on=!!(m&&(m.mode==='target'||(m.origin&&m.origin.kind==='custom')));
   $('vPlay').classList.toggle('measuring',on);$('resetBtn').classList.toggle('hide',!on);
@@ -250,16 +246,20 @@ function renderMeasure(){
   $('hint').classList.toggle('hide',on||!!NBStore.pref('hintMeasure',false)||!course||!(m&&m.d0!=null));
 }
 $('resetBtn').onclick=()=>{if(mapOK)NBMap.resetMeasure()};
-$('viewBtn').onclick=()=>{if(!mapOK)return;mapView=mapView==='green'?'hole':'green';NBMap.view(mapView);$('viewBtn').setAttribute('aria-pressed',String(mapView==='green'));
-  $('viewBtn').querySelector('span').textContent=mapView==='green'?'Hole':'Green';$('viewBtn').querySelector('use').setAttribute('href',mapView==='green'?'#i-hole':'#i-green')};
+const realShots=s=>((s&&s.shots)||[]).filter(x=>x&&x.type!=='penalty');
+const penStrokes=s=>((s&&s.shots)||[]).filter(x=>x&&x.type==='penalty').reduce((a,x)=>a+(intIn(x.strokes,0,4)||0),0);
+/* score suggestion: tracked strokes + penalty strokes + putts (when putts weren't tracked as Putter shots), else par */
+function suggestScore(s,h){const rs=realShots(s);if(!rs.length)return h.par||4;const putterTracked=rs.some(x=>x.club==='Putter');
+  return rs.length+penStrokes(s)+(putterTracked?0:(s.putts||0))}
 function renderScoreBtn(){
-  const h=hole(),s=peek(),b=$('scoreBtn'),badge=$('sbVal');
+  const h=hole(),s=peek(),b=$('scoreBtn'),badge=$('sbVal'),n=realShots(s).length,pen=penStrokes(s);
+  const extra=[n?`${n} shot${n===1?'':'s'}`:null,pen?`+${pen} pen`:null];
   if(s.score==null){b.classList.remove('done');badge.className='sb-badge num';badge.innerHTML=ic('plus');
     const miss=cur>1&&peek(cur-1).score==null&&Object.keys(round.scores[ME]).length>0;
-    $('sbTitle').textContent='Enter score';$('sbSub').textContent=miss?`Hole ${cur-1} has no score yet`:`Hole ${cur} · Par ${h.par??'–'}`;return}
+    $('sbTitle').textContent=`Hole ${cur} · score`;$('sbSub').textContent=miss?`Hole ${cur-1} has no score yet`:extra.filter(Boolean).join(' · ')||'Score, putts and shots';return}
   b.classList.add('done');badge.className='sb-badge num mk '+markCls(s.score,h.par);badge.textContent=s.score;
-  $('sbTitle').textContent=C().scoreName(s.score,h.par)||'Score';
-  $('sbSub').textContent=[s.putts!=null?s.putts+' putt'+(s.putts===1?'':'s'):null,h.par>3&&s.fw?(s.fw==='hit'?'Fairway':'Missed '+s.fw):null,s.pen?s.pen+' pen':null].filter(Boolean).join(' · ')||'Tap to add putts';
+  $('sbTitle').textContent=`Hole ${cur} · ${C().scoreName(s.score,h.par)||'Score'}`;
+  $('sbSub').textContent=[s.putts!=null?s.putts+' putt'+(s.putts===1?'':'s'):null,...extra].filter(Boolean).join(' · ')||'Tap to edit';
 }
 $('scoreBtn').onclick=()=>{if(!course)return;sheetFrom='play';renderScoreSheet();openSheet('scoreSheet')};
 function checkHole(){ // suggest the hole whose tee you're standing on
@@ -279,43 +279,33 @@ $('emptyDemo').onclick=()=>loadDemo();
 const markCls=(s,p)=>s==null||p==null?'':s-p<=-2?'mk-eagle':s-p===-1?'mk-birdie':s-p===1?'mk-bogey':s-p>=2?'mk-double':'';
 const SHORT={'-3':'Alb','-2':'Eagle','-1':'Birdie','0':'Par','1':'Bogey','2':'Double','3':'Triple'};
 function renderScoreSheet(){
-  const h=hole();if(!h)return;const s=peek(),p=h.par||4;
+  const h=hole();if(!h)return;const s=peek();
   $('ssTitle').textContent='Hole '+cur;$('ssSub').textContent=[`Par ${h.par??'–'}`,h.yards?R(h.yards)+' yds':null,h.si?'HCP '+h.si:null].filter(Boolean).join(' · ');
   $('ssPrev').disabled=cur<=1;$('ssNext').disabled=cur>=course.holes.length;
-  $('ssName').textContent=s.score!=null?C().scoreName(s.score,h.par):'';
-  const lo=Math.max(1,p-2),vals=[...Array(7)].map((_,i)=>lo+i);const top=vals[6];
-  if(s.score!=null&&s.score>top)vals[6]=s.score;
-  $('ssScore').innerHTML=vals.map((v,i)=>{const lab=v===1?'Ace':i===6&&v>=top?(SHORT[v-p]||'+'+(v-p)):(SHORT[v-p]||'+'+(v-p));
-    return`<button class="chip${v===p?' is-par':''}" role="radio" aria-checked="${s.score===v}" data-v="${v}" data-last="${i===6}"><span class="num">${v}</span><small>${lab}</small></button>`}).join('');
-  const pv=[0,1,2,3,4];if(s.putts!=null&&s.putts>4)pv[4]=s.putts;
-  $('ssPutts').innerHTML=pv.map((v,i)=>`<button class="chip" role="radio" aria-checked="${s.putts===v}" data-v="${v}" data-last="${i===4}"><span class="num">${v}</span></button>`).join('');
-  const p3=h.par===3;$('ssFwBlock').classList.toggle('hide',p3);$('ssFwBlock').parentElement.classList.toggle('one',p3);
-  qa('#ssFw button').forEach(b=>b.setAttribute('aria-checked',String(s.fw===b.dataset.fw)));
-  $('penVal').textContent=s.pen||0;$('ssPen').classList.toggle('has-val',!!s.pen);
-  const sh=s.shots||[],dd=C().shotDistances(sh,h.center);
-  $('ssShots').innerHTML=sh.map((x,i)=>`<span class="shot-pill"><i>${i+1}</i>${esc(x.club)}${dd[i]?` <span class="num">${dd[i]}</span>`:''}</span>`).join('');
-  const last=cur>=course.holes.length,none=s.score==null;
-  const fromCard=sheetFrom==='card';
-  $('ssDone').classList.toggle('btn-primary',!none||fromCard);$('ssDone').classList.toggle('btn-ghost',none&&!fromCard);
-  $('ssDone').innerHTML=fromCard?`${ic('check')}Done`:last?(none?'Close':'Finish round'):`${none?'Skip to':'Save · Hole'} ${none?'hole ':''}${cur+1} ${ic('chev-r')}`;
+  const sug=suggestScore(s,h),val=s.score??sug;
+  $('scVal').textContent=val;$('scoreStep').classList.toggle('is-sug',s.score==null);
+  $('scName').textContent=s.score==null?(realShots(s).length?'from tracked shots':'starts at par'):(C().scoreName(val,h.par)||'');
+  $('scName').className=s.score==null?'':markCls(val,h.par).replace('mk-','sc-');
+  $('ptVal').textContent=s.putts??'–';$('ptName').textContent=s.putts==null?'tap + or −':s.putts===1?'putt':'putts';$('puttStep').classList.toggle('is-sug',s.putts==null);
+  const tn=teeSetName();$('teeLab').textContent=tn?tn+' tees':'Tees';$('teeMoved').classList.toggle('hide',!h.teeMoved);
+  renderShotList();
+  const last=cur>=course.holes.length,fromCard=sheetFrom==='card';
+  $('ssDone').innerHTML=fromCard?`${ic('check')}${s.score==null?'Save '+val:'Done'}`:last?`Save ${val} · finish`:`Save ${val} · Hole ${cur+1} ${ic('chev-r')}`;
 }
-$('ssScore').onclick=e=>{const b=e.target.closest('.chip');if(!b)return;const v=+b.dataset.v;
-  change(s=>{s.score=s.score===v&&b.dataset.last==='true'?v+1:v})};
-$('ssPutts').onclick=e=>{const b=e.target.closest('.chip');if(!b)return;const v=+b.dataset.v;
-  change(s=>{closeApproach(s);s.putts=s.putts===v&&b.dataset.last==='true'?v+1:s.putts===v&&b.dataset.last!=='true'?null:v})};
-$('ssFw').onclick=e=>{const b=e.target.closest('button');if(!b)return;change(s=>{s.fw=s.fw===b.dataset.fw?null:b.dataset.fw})};
-$('penMinus').onclick=()=>change(s=>{s.pen=Math.max(0,(s.pen||0)-1)});
-$('penPlus').onclick=()=>change(s=>{s.pen=Math.min(9,(s.pen||0)+1)});
+function stepScore(d){change(s=>{const h=hole();s.score=Math.max(1,Math.min(15,(s.score??suggestScore(s,h))+d))})}
+function stepPutts(d){change(s=>{closeApproach(s);s.putts=s.putts==null?(d>0?2:1):Math.max(0,Math.min(6,s.putts+d))})}
+$('scMinus').onclick=()=>stepScore(-1);$('scPlus').onclick=()=>stepScore(1);
+$('ptMinus').onclick=()=>stepPutts(-1);$('ptPlus').onclick=()=>stepPutts(1);
 $('ssPrev').onclick=()=>go(cur-1);
 $('ssNext').onclick=()=>go(cur+1);
 let sheetFrom='play';   // 'card' when a hole is opened from the scorecard: the main button just closes
-$('ssDone').onclick=()=>{const n=cur,s=peek(n),h=hole(n);closeSheets();if(sheetFrom==='card'){renderAll();return}
-  if(n>=course.holes.length){if(s.score!=null)finishRound();return}
+$('ssDone').onclick=()=>{const n=cur,h=hole(n);if(peek(n).score==null)change(x=>{x.score=suggestScore(x,h)});const s=peek(n);closeSheets();if(sheetFrom==='card'){renderAll();return}
+  if(n>=course.holes.length){finishRound();return}
   go(n+1);if(s.score!=null)toast(`Saved hole ${n}: ${s.score} · ${esc(C().scoreName(s.score,h.par)||'')}`,{action:'Edit',onAction:()=>{go(n);renderScoreSheet();openSheet('scoreSheet')}})};
 $('ssMic').onclick=()=>listen();
 
 /* ---------- 7. CLUB / HOLE SHEETS ---------- */
-$('tagBtn').onclick=()=>{if(!course)return;pickFor=null;pickMode='log';renderShotSheet();openSheet('clubSheet')};
+
 function renderHoleGrid(){
   const sc=round.scores[ME],holes=course.holes;
   const cell=h=>{const s=sc[h.n]&&sc[h.n].score;return`<button data-h="${h.n}" aria-current="${h.n===cur}" aria-label="Hole ${h.n}"><span class="num">${h.n}</span><small>Par ${h.par??'–'}</small>${s!=null?`<span class="mk hg-badge ${markCls(s,h.par)||'mk-par'}">${s}</span>`:''}</button>`};
@@ -368,17 +358,22 @@ function renderCard(){
     return`<tr data-h="${h.n}" class="${h.n===cur?'cur':''}"><td class="h">${h.n}</td><td>${h.par??''}</td><td>${h.yards?R(h.yards):''}</td><td class="s">${s.score!=null?`<span class="mk ${markCls(s.score,h.par)}">${s.score}</span>`:''}</td><td>${s.putts??''}</td><td>${fw}${s.pen?`<span class="pen">P${s.pen}</span>`:''}</td></tr>`};
   const tot=(lab,arr)=>{const t=C().summary(Object.fromEntries(arr.map(h=>[h.n,sc[h.n]||{}])),pp);const par=arr.reduce((a,h)=>a+(h.par||0),0),yd=arr.reduce((a,h)=>a+(R(h.yards)||0),0);
     return`<tr class="tot"><td class="lab">${lab}</td><td>${par}</td><td>${yd||''}</td><td>${t.thru?t.strokes:''}</td><td>${t.pH?t.putts:''}</td><td>${t.fwN?t.fw+'/'+t.fwN:''}</td></tr>`};
-  const f9=course.holes.filter(h=>h.n<=9),b9=course.holes.filter(h=>h.n>9);
+  const eff=course.holes.map(h=>hole(h.n)),f9=eff.filter(h=>h.n<=9),b9=eff.filter(h=>h.n>9);
   tbl.innerHTML='<thead><tr><th>Hole</th><th>Par</th><th>Yds</th><th>Score</th><th>Putts</th><th>FW</th></tr></thead><tbody>'+
-    f9.map(row).join('')+tot('Out',f9)+(b9.length?b9.map(row).join('')+tot('In',b9)+tot('Total',course.holes):'')+'</tbody>';
+    f9.map(row).join('')+tot('Out',f9)+(b9.length?b9.map(row).join('')+tot('In',b9)+tot('Total',eff):'')+'</tbody>';
   const saved=isSaved();$('finishBtn').textContent=saved?'Round saved · summary':'Finish round';$('finishBtn').classList.toggle('btn-ghost',saved);$('finishBtn').classList.toggle('btn-primary',!saved);
 }
 $('cardTbl').onclick=e=>{const tr=e.target.closest('tr[data-h]');if(!tr)return;cur=+tr.dataset.h;NBStore.setPref('hole',cur);sheetFrom='card';renderCard();renderScoreSheet();openSheet('scoreSheet')};
 async function finishRound(){
   if(!course||!round)return;const sm=C().summary(round.scores[ME],pars());
-  if(!sm.thru){toast('Enter at least one score first');return}
-  if(sm.thru<course.holes.length&&!isSaved()){const miss=course.holes.filter(h=>peek(h.n).score==null).map(h=>h.n);
-    if(!await ask(`Save a ${sm.thru}-hole round?`,`No score yet on <b>${holeRange(miss)}</b>. You can fill those in later from the scorecard and the saved round updates.`,`Save ${sm.thru} holes`))return}
+  const played=Object.values(round.scores[ME]||{}).filter(s=>s&&(s.score!=null||(s.shots||[]).length)).length;
+  if(!sm.thru&&!played){toast('Nothing to save yet');return}
+  const miss=course.holes.filter(h=>peek(h.n).score==null).map(h=>h.n);
+  const choice=await ask(sm.thru===course.holes.length?'Finish this round?':`Finish with ${sm.thru} hole${sm.thru===1?'':'s'} scored?`,
+    sm.thru<course.holes.length?`No score yet on <b>${holeRange(miss)}</b>. You can fill those in later from the scorecard.`:'Save it to your stats, or throw it away.',
+    sm.thru?`Save round`:'Save anyway',{alt:'Discard round'});
+  if(choice==='alt'){discardRound(played);return}
+  if(choice!==true)return;
   const r=finishedCopy();
   await safe(NBStore.saveFinishedRound(r));rounds=(await safe(NBStore.listRounds()))||rounds.filter(x=>x.id!==r.id).concat(r);
   $('sumSub').textContent=`${cname()} · ${fmtDate(r.date)} · ${sm.thru} holes`;
@@ -388,6 +383,12 @@ async function finishRound(){
   mixInto($('sumMix'),$('sumLeg'),sm.mix);openSheet('sumSheet');renderAll();
 }
 $('finishBtn').onclick=()=>finishRound();
+/* discard: a second, clearly destructive confirm; deletes the round (and any saved copy); never archived by the safety net */
+async function discardRound(played){
+  if(!await ask('Discard this round?',`Scores and shots from <b>${intIn(played,0,99)||0} hole${played===1?'':'s'}</b> will be deleted. This can’t be undone.`,'Discard',{danger:true}))return;
+  const id=round.id;await safe(NBStore.deleteRound(id));rounds=rounds.filter(r=>r.id!==id);
+  round=null;undo=[];newRound();   // round=null first: newRound's archive guard sees nothing to save
+  renderAll();show('play');toast('Round discarded · new round at hole 1')}
 $('sumNew').onclick=()=>{closeSheets();newRound();show('play');toast('New round started at hole 1')};
 $('newRoundBtn').onclick=async()=>{if(!course)return;const sm=C().summary(round.scores[ME],pars());
   if(sm.thru&&!isSaved()){if(!await ask('Start a new round?',`This round (${sm.thru} hole${sm.thru===1?'':'s'}, ${sm.strokes} strokes) is saved to Stats first, so nothing is lost.`,'Save and start new'))return;await archiveRound()}
@@ -618,7 +619,7 @@ const D=()=>window.NBDisp;
 const SHORT_CLUB={Driver:'Dr','3 wood':'3W','5 wood':'5W','7 wood':'7W',Hybrid:'Hy','3 hybrid':'3H','4 hybrid':'4H','3 iron':'3i','4 iron':'4i','5 iron':'5i','6 iron':'6i','7 iron':'7i','8 iron':'8i','9 iron':'9i',PW:'PW',GW:'GW',SW:'SW',LW:'LW',Putter:'Putt',Wedge:'Wdg'};
 const shortClub=c=>SHORT_CLUB[c]||String(c||'?').replace(/ iron$/,'i');
 const allClubs=()=>(D()&&D().CLUBS)||CLUBS;
-let pickFor=null,pickMode='log',dispClub=null,relocate=null,statsTab='scoring',modelsCache=null,lastShot=null,sbTimer=null;
+let pickFor=null,pickMode='log',dispClub=null,relocate=null,selClub=null,teeTap=null,statsTab='scoring',modelsCache=null,lastShot=null,sbTimer=null;
 const hcpNum=()=>{const v=parseFloat(prof().hcp);return isFinite(v)?v:null};
 function bag(){const b=NBStore.pref('bag',null);if(Array.isArray(b)&&b.length)return b;return D()?D().defaultBag(hcpNum()):[]}
 const bagDist=c=>{const x=bag().find(b=>b.club===c);return x?x.dist:null};
@@ -640,7 +641,7 @@ function inferAim(club,pos){const h=hole();if(!pos||!h)return{aim:null,aimKind:n
   const m=modelFor(club),d=m?m.meanDist:null;
   if(h.center&&(!d||C().yards(pos,h.center)<=d*1.15))return{aim:P2(h.center),aimKind:'pin'};
   const lp=linePoint(pos,d);return lp?{aim:lp,aimKind:'line'}:{aim:P2(h.center),aimKind:'pin'}}
-const openShot=s=>{const sh=(s&&s.shots)||[];for(let i=sh.length-1;i>=0;i--){if(sh[i].club!=='Putter')return sh[i].end?null:sh[i];}return null};
+const openShot=s=>{const sh=(s&&s.shots)||[];for(let i=sh.length-1;i>=0;i--){const x=sh[i];if(x.type==='penalty')return null;if(x.club!=='Putter')return x.end||(x.ctx&&x.ctx.penalty)?null:x}return null};  // a penalty/drop closes the chain
 /* "ball here" / putts on the green: the last full shot ended where you stand */
 function closeApproach(s){const o=openShot(s);if(!o||!o.pos)return;const h=hole();
   /* GPS counts as the ball's end only when you are ON the green of this hole and haven't putted yet (else e.g. the next tee would become the end) */
@@ -650,7 +651,7 @@ function closeApproach(s){const o=openShot(s);if(!o||!o.pos)return;const h=hole(
 /* core shot logger (no snapshot: callers snapshot once so one Undo reverts everything) */
 function addShot(club,transcript){
   const s=S();s.shots=s.shots||[];const on=playerOn()&&me,pos=on?{lat:me.lat,lon:me.lon,acc:me.acc||null}:null;
-  const prev=s.shots[s.shots.length-1];if(prev&&!prev.end&&prev.pos&&pos&&prev.club!=='Putter')prev.end={lat:pos.lat,lon:pos.lon};
+  const prev=s.shots[s.shots.length-1];if(prev&&prev.type!=='penalty'&&!prev.end&&!(prev.ctx&&prev.ctx.penalty)&&prev.pos&&pos&&prev.club!=='Putter')prev.end={lat:pos.lat,lon:pos.lon};  // never across a drop
   const {aim,aimKind}=pos?inferAim(club,pos):{aim:null,aimKind:null};
   const shot={id:'s'+Date.now()+Math.random().toString(36).slice(2,5),club,t:Date.now(),pos,end:null,aim,aimKind,ctx:transcript?{transcript}:{}};
   s.shots.push(shot);lastShot={hole:cur,id:shot.id};invalidateModels();return shot}
@@ -658,7 +659,7 @@ function logShot(club){if(!course)return;snap();const sh=addShot(club);persist()
   const d=sh.pos&&hole().center?R(C().yards(sh.pos,hole().center)):null;
   showShotBar(sh,`${esc(club)}${sh.pos?d?` · ${d} to pin`:'':me?' · not on this hole, no position':' · no GPS yet'}`)}
 const findShot=(ref=lastShot)=>{if(!ref||!round)return null;const s=round.scores[ME][ref.hole];return s&&(s.shots||[]).find(x=>x.id===ref.id)||null};
-function lastShotOnHole(){const sh=peek().shots||[];return sh[sh.length-1]||null}
+function lastShotOnHole(){const sh=(peek().shots||[]).filter(x=>x.type!=='penalty');return sh[sh.length-1]||null}
 /* local fallback for notes when smart voice is offline: keep the words, catch the two common cases */
 function localNote(t){const s=String(t).toLowerCase(),c={note:String(t).slice(0,300)};
   if(/don.?t count|do not count|ignore|doesn.?t count|throw (that|it) out|blocked/.test(s)){c.exclude=true;c.weight=0}
@@ -666,11 +667,12 @@ function localNote(t){const s=String(t).toLowerCase(),c={note:String(t).slice(0,
   const lie=/fescue/.test(s)?'fescue':/deep rough|thick rough/.test(s)?'deep-rough':/rough/.test(s)?'rough':/bunker|sand/.test(s)?'sand':/divot/.test(s)?'divot':/hardpan|bare/.test(s)?'hardpan':/pine/.test(s)?'pine-straw':null;
   if(lie)c.lie=lie;if(/uphill/.test(s))c.slope='uphill';else if(/downhill/.test(s))c.slope='downhill';else if(/above my feet|ball above/.test(s))c.slope='ball-above';else if(/below my feet|ball below/.test(s))c.slope='ball-below';
   if(/punch/.test(s))c.shotType='punch';else if(/lay ?up/.test(s))c.shotType='layup';else if(/chip/.test(s))c.shotType='chip';
+  if(/slice|sliced/.test(s))c.shape='slice';else if(/hook|hooked/.test(s))c.shape='hook';else if(/push(ed)?\b/.test(s))c.shape='push';else if(/pull(ed)?\b/.test(s))c.shape='pull';
   if(/thin/.test(s))c.mishit='thin';else if(/\bfat\b|chunk/.test(s))c.mishit='fat';else if(/shank/.test(s))c.mishit='shank';else if(/top(ped)?\b/.test(s))c.mishit='top';
   return c}
 function ctxSummary(c){if(!c)return'';const b=[];if(c.exclude)b.push('not counted'+(c.reason?': '+c.reason:''));else if(c.weight!=null&&c.weight<1)b.push('counts '+Math.round(c.weight*100)+'%');
   if(c.lie&&!['tee','fairway'].includes(c.lie))b.push(c.lie.replace('-',' ')+' lie');if(c.slope&&c.slope!=='flat')b.push(c.slope.replace('-',' '));if(c.obstruction&&!c.exclude)b.push('obstructed');
-  if(c.shotType&&c.shotType!=='full')b.push(c.shotType);if(c.mishit)b.push(c.mishit);if(!c.exclude&&c.reason&&!b.length)b.push(c.reason);if(!b.length&&c.note)b.push('note saved');return b.join(' · ')}
+  if(c.penalty)b.push(c.penalty==='ob'?'OB':c.penalty);if(c.shape&&c.shape!=='straight')b.push(c.shape);if(c.shotType&&c.shotType!=='full')b.push(c.shotType);if(c.mishit)b.push(c.mishit);if(!c.exclude&&c.reason&&!b.length)b.push(c.reason);if(!b.length&&c.note)b.push('note saved');return b.join(' · ')}
 function mergeCtx(shot,ctx,transcript){const prevT=shot.ctx&&shot.ctx.transcript;ctx=Object.assign({},ctx||{});transcript=transcript||ctx.transcript;delete ctx.transcript;
   shot.ctx=Object.assign({},shot.ctx||{},ctx);if(prevT)shot.ctx.transcript=prevT;else delete shot.ctx.transcript;if(shot.ctx.exclude)shot.ctx.weight=0;
   if(transcript)shot.ctx.transcript=shot.ctx.transcript&&!shot.ctx.transcript.includes(transcript)?shot.ctx.transcript+' | '+transcript:transcript;invalidateModels()}
@@ -699,7 +701,7 @@ function applyActions(actions,src){
     if(a.type==='shot'){const club=a.club;const sh=addShot(club,str(src,400));did.push(esc(club)+(sh.pos?'':' (no position)'));changed=true}
     else if(a.type==='score'){s.score=+a.score;did.push(a.score+' · '+esc(C().scoreName(+a.score,hole().par)));changed=true}
     else if(a.type==='putts'){closeApproach(s);s.putts=+a.n;did.push(a.n+' putt'+(+a.n===1?'':'s'));changed=true}
-    else if(a.type==='penalty'){s.pen=+a.n;did.push(a.n+' penalty');changed=true}
+    else if(a.type==='penalty'){addPenalty(a.kind,a.n);did.push(`penalty +${a.n} (${a.kind==='ob'?'OB':a.kind})`);changed=true}
     else if(a.type==='fairway'){s.fw=a.value;did.push(a.value==='hit'?'fairway hit':'missed '+a.value);changed=true}
     else if(a.type==='note'){const t=a.target==='current'?lastShotOnHole():(findShot()||lastShotOnHole());
       if(t&&Object.keys(a.ctx||{}).every(k=>k==='transcript')){mergeCtx(t,{},a.ctx&&a.ctx.transcript||src);continue}   // just the raw words: keep them, say nothing
@@ -745,80 +747,147 @@ function recentClubs(){const out=[];const rs=[round,...rounds.slice().reverse()]
     for(const x of ss)if(x.club&&!out.includes(x.club))out.push(x.club);if(out.length>=6)break}return out}
 function renderStrip(){
   const box=$('clubChips');if(!box||!course)return;const s=peek(),o=openShot(s),sug=suggested();
+  $('clubStrip').classList.toggle('hide',!!selClub);$('confirmRow').classList.toggle('hide',!selClub);
+  if(selClub){const on=playerOn()&&me;$('selTxt').textContent=`Hit ${selClub} from ${on?'here':'here (no GPS position)'}`;return}
   const ballHere=o&&o.pos&&me&&playerOn()&&C().yards(o.pos,me)>15;
   const order=[];if(sug)order.push(sug);for(const c of recentClubs())if(!order.includes(c))order.push(c);
   for(const b of bag())if(order.length<6&&!order.includes(b.club))order.push(b.club);
-  const chips=order.slice(0,6).map(c=>{const m=modelFor(c);return`<button class="club-chip${c===sug?' is-sug':''}" data-c="${esc(c)}" aria-label="Log ${esc(c)} from here"><b>${esc(shortClub(c))}</b>${m&&c!=='Putter'?`<small class="num">${R(m.meanDist)}</small>`:''}</button>`});
+  const chips=order.slice(0,6).map(c=>{const m=modelFor(c);return`<button class="club-chip${c===sug?' is-sug':''}" data-c="${esc(c)}" aria-label="Select ${esc(c)}"><b>${esc(shortClub(c))}</b>${m&&c!=='Putter'?`<small class="num">${R(m.meanDist)}</small>`:''}</button>`});
   box.innerHTML=(ballHere?`<button class="club-chip is-ball" id="ballHere" aria-label="My ball ended here">${ic('ball')}<b>Ball here</b></button>`:'')+chips.join('')+`<button class="club-chip is-more" id="moreClubs" aria-label="All clubs">${ic('grid')}</button>`;
-  const n=(s.shots||[]).length;$('shotCount').textContent=n||'';$('shotCount').classList.toggle('hide',!n);
 }
+/* one tap selects (and previews that club's dispersion); only the confirm button logs */
+function selectClub(c){selClub=c;dispClub=c;renderStrip();renderDisp()}
+function clearSel(){selClub=null;dispClub=null;renderStrip();renderDisp()}
 $('clubChips').onclick=e=>{const b=e.target.closest('button');if(!b)return;
-  if(b.id==='moreClubs'){pickFor=null;pickMode='log';renderShotSheet();openSheet('clubSheet');return}
+  if(b.id==='moreClubs'){pickFor=null;pickMode='select';renderClubSheet();openSheet('clubSheet');return}
   if(b.id==='ballHere'){snap();const s=S(),o=openShot(s);if(o&&me){o.end={lat:me.lat,lon:me.lon};invalidateModels();persist();renderAll();toast(`${esc(o.club||'Shot')} ended here · ${R(C().yards(o.pos,o.end))} yds`,{action:'Undo',icon:'undo',onAction:()=>doUndo()})}return}
-  logShot(b.dataset.c)};
+  selectClub(b.dataset.c)};
+$('selCancel').onclick=clearSel;
+$('selGo').onclick=()=>{const c=selClub;selClub=null;dispClub=null;if(c)logShot(c);renderStrip()};
 
 /* dispersion on the map */
 function renderDisp(){
   if(!mapOK||!NBMap.setDispersion||!course)return;const on=NBStore.pref('dispOn',true)!==false,st=stripTarget();
   const club=dispClub||suggested(),m=club&&modelFor(club);
-  $('dispChip').classList.toggle('hide',!m||!st);$('dispToggle').setAttribute('aria-pressed',String(on));
+  $('dispToggle').setAttribute('aria-pressed',String(on));
   if(!m||!st||!D()){try{NBMap.setDispersion(null)}catch(e){}return}
   const from=st.from,tgt=measure&&measure.mode==='target'&&measure.target;
   const aim=tgt?P2(tgt):(C().yards(from,hole().center)<=m.meanDist*1.15?P2(hole().center):linePoint(from,m.meanDist)||P2(hole().center));
   let e95=null,e68=null;try{e95=D().ellipse(m,from,aim,.95);e68=D().ellipse(m,from,aim,.68)}catch(e){}
   const ax=e=>e?{lg:e.long95??e.long??e.semiLong??e.a??0,lt:e.lat95??e.lat??e.semiLat??e.b??0}:{lg:0,lt:0};const a95=ax(e95),a68=ax(e68);
   /* headline = the 68% pattern ("2 of 3 shots"), width x depth; the 95% ring stays faint on the map */
-  $('dispLab').innerHTML=`${esc(shortClub(club))} · <span class="num">${R(m.meanDist)}</span> <small>${R(2*a68.lt)}×${R(2*a68.lg)}</small>`;
   if(!on||!e95){try{NBMap.setDispersion(null)}catch(e){}return}
   let d=null;if(D().mapDispersion){try{d=D().mapDispersion(m,P2(from),aim)}catch(e){}}
   if(!d)d={from:P2(from),aim,center:e95.center,long95:a95.lg,lat95:a95.lt,long68:a68.lg,lat68:a68.lt,bearing:e95.bearing??bearing(from,aim),source:m.source};
   d.label=`${shortClub(club)} · ${R(m.meanDist)} · ${R(2*a68.lt)}×${R(2*a68.lg)}`;
   try{NBMap.setDispersion(d)}catch(e){console.warn(e)}
 }
-function renderShotDots(){if(!mapOK||!NBMap.setShotDots)return;const sh=peek().shots||[];
+function renderShotDots(){if(!mapOK||!NBMap.setShotDots)return;const sh=realShots(peek());
   try{NBMap.setShotDots(sh.filter(x=>x.end).map(x=>({lat:x.end.lat,lon:x.end.lon,club:x.club})))}catch(e){}}
 $('dispToggle').onclick=()=>{NBStore.setPref('dispOn',NBStore.pref('dispOn',true)===false);renderDisp()};
-$('dispPick').onclick=()=>{pickMode='preview';pickFor=null;renderShotSheet();openSheet('clubSheet')};
 
 /* shots sheet: list (change club / don't count / bad lie / move / delete) + full club grid */
 function shotDist(x){return x.pos&&x.end?R(C().yards(x.pos,x.end)):null}
-function renderShotSheet(){
-  const h=hole();if(!h)return;const sh=peek().shots||[];
-  $('clubTitle').textContent=pickMode==='preview'?'Preview a club':`Shots · Hole ${cur}`;
-  $('clubSub').textContent=pickMode==='preview'?'Shows that club’s dispersion on the map. Nothing is logged.':
-    pickFor?`Choose the club for shot ${sh.findIndex(x=>x.id===pickFor)+1}`:me?(playerOn()?`Tap a club to log a shot from where you stand · ${dash(R(C().yards(me,h.center)))} to pin`:'You are not on this hole: shots are saved without a map position'):'No GPS fix yet: shots are saved without a position';
-  $('shotList').classList.toggle('hide',pickMode==='preview');
-  $('shotList').innerHTML=sh.length?sh.map((x,i)=>{const d=shotDist(x),c=x.ctx||{},bad=c.lie&&!['tee','fairway','first-cut'].includes(c.lie),sum=ctxSummary(c);
+function renderShotList(){
+  const h=hole();if(!h)return;const sh=peek().shots||[];let k=0;
+  $('ssShotHint').textContent=sh.length?'':(me&&playerOn()?'pick a club on the map screen to track':'optional');
+  $('shotList').innerHTML=sh.length?sh.map(x=>{
+    if(x.type==='penalty')return`<div class="shot-row is-pen" data-id="${esc(x.id)}"><span class="shot-n pen">+${intIn(x.strokes,0,4)||1}</span><span class="shot-club static">Penalty</span>
+      <span class="shot-d"><span>${esc({hazard:'Hazard',ob:'OB / lost',unplayable:'Unplayable',lost:'Lost ball'}[x.kind]||'Drop')}</span><small>${x.pos?'next shot starts at the drop':'no drop position'}</small></span>
+      <span class="shot-acts"><button class="mini-tog danger" data-act="del" aria-label="Delete penalty">${ic('trash')}</button></span></div>`;
+    k++;const d=shotDist(x),c=x.ctx||{},bad=c.lie&&!['tee','fairway','first-cut'].includes(c.lie),sum=ctxSummary(c);
     return`<div class="shot-row${c.exclude?' is-ex':''}${pickFor===x.id?' is-pick':''}" data-id="${esc(x.id)}">
-      <span class="shot-n">${i+1}</span>
-      <button class="shot-club" data-act="club">${esc(x.club||'Club?')}${ic('chev-d')}</button>
-      <span class="shot-d">${d!=null?`<b class="num">${d}</b> yds`:x.pos?(x.club==='Putter'?'':'<i>in play</i>'):'<i>no position</i>'}${sum?`<small>${esc(sum)}</small>`:''}</span>
+      <span class="shot-n">${k}</span>
+      <button class="shot-club" data-act="club">${esc(shortClub(x.club||'?'))}${ic('chev-d')}</button>
+      <span class="shot-d">${d!=null?`<b class="num">${d}</b> yds`:c.penalty?'<i>into trouble</i>':x.pos?(x.club==='Putter'?'':'<i>in play</i>'):'<i>no position</i>'}${sum?`<small>${esc(sum)}</small>`:''}</span>
       <span class="shot-acts">
         <button class="mini-tog" data-act="ex" aria-pressed="${!!c.exclude}" aria-label="Don’t count">${ic('ban')}</button>
         <button class="mini-tog" data-act="lie" aria-pressed="${!!bad}" aria-label="Bad lie">${ic('grass')}</button>
         <button class="mini-tog" data-act="move" aria-label="Move this shot on the map">${ic('loc')}</button>
         <button class="mini-tog danger" data-act="del" aria-label="Delete shot">${ic('trash')}</button></span></div>`}).join('')
-    :'<p class="empty-note">No shots on this hole yet. Tap a club below, or a club chip on the map screen.</p>';
-  $('clubGridLab').querySelector('span').textContent=pickMode==='preview'?'Club':pickFor?'Change club to':'Add a shot from here';
-  const sug=suggested();
-  $('clubGrid').innerHTML=allClubs().map(c=>{const m=modelFor(c);return`<button data-c="${esc(c)}" class="${c===sug?'is-sug':''}${pickMode==='preview'&&c===(dispClub||sug)?' is-on':''}">${esc(shortClub(c))}${m&&c!=='Putter'?`<small class="num">${R(m.meanDist)}</small>`:''}</button>`}).join('');
+    :'<p class="empty-note">No shots tracked. That’s fine: just set the score.</p>';
 }
+function renderClubSheet(){const sh=peek().shots||[],sug=suggested();
+  $('clubTitle').textContent=pickFor?'Change club':'All clubs';
+  $('clubSub').textContent=pickFor?`For shot ${realShots(peek()).findIndex(x=>x.id===pickFor)+1}`:'Pick a club, then confirm on the map screen';
+  $('clubGrid').innerHTML=allClubs().map(c=>{const m=modelFor(c);return`<button data-c="${esc(c)}" class="${c===sug?'is-sug':''}">${esc(shortClub(c))}${m&&c!=='Putter'?`<small class="num">${R(m.meanDist)}</small>`:''}</button>`}).join('')}
+const renderShotSheet=()=>{if(!$('clubSheet').classList.contains('hide'))renderClubSheet();if(!$('scoreSheet').classList.contains('hide'))renderShotList()};
 $('clubGrid').onclick=e=>{const b=e.target.closest('button[data-c]');if(!b)return;const c=b.dataset.c;
-  if(pickMode==='preview'){dispClub=c===suggested()?null:c;NBStore.setPref('dispOn',true);closeSheets();renderDisp();return}
-  if(pickFor){const sh=(S().shots||[]).find(x=>x.id===pickFor);if(sh){snap();sh.club=c;invalidateModels();persist()}pickFor=null;renderShotSheet();renderAll();return}
-  closeSheets();logShot(c)};
+  if(pickFor){const sh=(S().shots||[]).find(x=>x.id===pickFor);if(sh){snap();sh.club=c;invalidateModels();persist()}pickFor=null;renderScoreSheet();openSheet('scoreSheet');renderAll();return}
+  closeSheets();selectClub(c)};
 $('shotList').onclick=e=>{const b=e.target.closest('button[data-act]');if(!b)return;const id=b.closest('.shot-row').dataset.id,s=S(),i=(s.shots||[]).findIndex(x=>x.id===id),sh=s.shots[i];if(!sh)return;
   const act=b.dataset.act;
-  if(act==='club'){pickFor=pickFor===id?null:id;renderShotSheet();$('clubGrid').scrollIntoView({block:'nearest'});return}
+  if(act==='club'){pickFor=id;renderClubSheet();openSheet('clubSheet');return}
   if(act==='ex')toggleCtx(sh,'exclude');else if(act==='lie')toggleCtx(sh,'lie');
-  else if(act==='del'){snap();s.shots.splice(i,1);const p=s.shots[i-1];if(p&&p.end&&sh.pos&&p.end.lat===sh.pos.lat&&p.end.lon===sh.pos.lon){const nx=s.shots[i];p.end=nx&&nx.pos?{lat:nx.pos.lat,lon:nx.pos.lon}:null}
-    invalidateModels();persist();renderAll();toast('Shot deleted',{action:'Undo',icon:'undo',onAction:()=>doUndo()})}
-  else if(act==='move'){relocate={hole:cur,id};closeSheets();if(mapOK)NBMap.resetMeasure();toast(`Tap the map where you hit shot ${i+1} from`,{action:'Cancel',onAction:()=>{relocate=null},ms:12000})}
-  renderShotSheet()};
-function finishRelocate(p){const ref=relocate;relocate=null;const sh=findShot(ref);if(!sh){NBMap.resetMeasure();return}
-  snap();const s=round.scores[ME][ref.hole],i=s.shots.indexOf(sh),prev=s.shots[i-1];sh.pos={lat:p.lat,lon:p.lon,acc:null};
-  if(prev&&prev.club!=='Putter')prev.end={lat:p.lat,lon:p.lon};invalidateModels();persist();$('toast').classList.add('hide');
-  setTimeout(()=>{try{NBMap.resetMeasure()}catch(e){}},0);renderAll();toast(`Shot ${i+1} moved`,{action:'Undo',icon:'undo',onAction:()=>doUndo()})}
+  else if(act==='del'){snap();s.shots.splice(i,1);
+    if(sh.type==='penalty'){const p=s.shots.slice(0,i).reverse().find(x=>x.type!=='penalty');if(p&&p.ctx)delete p.ctx.penalty;s.pen=penStrokes(s)}
+    else{const p=s.shots[i-1];if(p&&p.end&&sh.pos&&p.end.lat===sh.pos.lat&&p.end.lon===sh.pos.lon){const nx=s.shots[i];p.end=nx&&nx.pos&&nx.type!=='penalty'?{lat:nx.pos.lat,lon:nx.pos.lon}:null}}
+    invalidateModels();persist();renderAll();toast(sh.type==='penalty'?'Penalty removed':'Shot deleted',{action:'Undo',icon:'undo',onAction:()=>doUndo()})}
+  else if(act==='move'){relocate={hole:cur,id};closeSheets();if(mapOK)NBMap.resetMeasure();showBanner(`Tap the map where you hit shot ${realShots(s).indexOf(sh)+1} from`,()=>{relocate=null})}
+  renderShotList()};
+
+/* penalty / drop: the shot that went in keeps no end (unless you tap where it went in); the next shot starts at the drop */
+function addPenalty(kind,strokes){const s=S();s.shots=s.shots||[];const prev=realShots(s).slice(-1)[0];
+  if(prev&&!prev.end){prev.ctx=Object.assign({},prev.ctx,{penalty:kind==='drop'?'hazard':kind})}
+  const on=playerOn()&&me;s.shots.push({id:'p'+Date.now(),type:'penalty',strokes,kind,pos:on?{lat:me.lat,lon:me.lon}:null,t:Date.now()});
+  s.pen=penStrokes(s);invalidateModels();return prev}
+$('penBtn').onclick=()=>$('penChoices').classList.toggle('hide');
+$('penChoices').onclick=e=>{const b=e.target.closest('button[data-k]');if(!b)return;snap();const prev=addPenalty(b.dataset.k,+b.dataset.n);persist();$('penChoices').classList.add('hide');renderAll();renderScoreSheet();
+  toast(`Penalty +${b.dataset.n}${prev?` · ${esc(prev.club||'last shot')} won’t count as ending at the drop`:''}`,prev&&prev.pos?{action:'Mark where it went',onAction:()=>{relocate={hole:cur,id:prev.id,field:'end'};closeSheets();if(mapOK)NBMap.resetMeasure();showBanner('Tap where the ball went in or out',()=>{relocate=null})},ms:6000}:{action:'Undo',icon:'undo',onAction:()=>doUndo()})};
+/* banner for one-tap map modes (move a shot, mark where it went, move the tee) */
+function showBanner(text,onCancel){$('bannerTxt').textContent=text;$('banner').classList.remove('hide');$('bannerX').onclick=()=>{hideBanner();onCancel&&onCancel()}}
+function hideBanner(){$('banner').classList.add('hide')}
+/* fairway hit/miss comes from the tracked tee shot's end (NBDisp.fairwayResult); otherwise left as entered (null) */
+function deriveFw(n){const s=round&&round.scores[ME][n],h=hole(n);if(!s||!h||(h.par||4)<4||!D()||!D().fairwayResult)return;const tee=realShots(s)[0];if(!tee||!tee.end)return;
+  try{const r=D().fairwayResult(tee,h);if(r)s.fw=r}catch(e){}}
+function finishRelocate(p){const ref=relocate;relocate=null;hideBanner();const sh=findShot(ref);if(!sh){NBMap.resetMeasure();return}
+  snap();const s=round.scores[ME][ref.hole];
+  if(ref.field==='end'){sh.end={lat:p.lat,lon:p.lon};sh.ctx=Object.assign({},sh.ctx,{endMarked:true})}
+  else{const i=s.shots.indexOf(sh),prev=s.shots[i-1];sh.pos={lat:p.lat,lon:p.lon,acc:null};if(prev&&prev.type!=='penalty'&&prev.club!=='Putter'&&!(prev.ctx&&prev.ctx.penalty))prev.end={lat:p.lat,lon:p.lon}}
+  invalidateModels();persist();$('toast').classList.add('hide');
+  setTimeout(()=>{try{NBMap.resetMeasure()}catch(e){}},0);renderAll();toast(ref.field==='end'?'Marked where it went':'Shot moved',{action:'Undo',icon:'undo',onAction:()=>doUndo()})}
+
+/* tees: pick a set (GolfKit, cached forever) and move the tee by hand */
+async function teeData(name,onProg){const id=course.id,out={holes:{}};const hs=course.holes.map(h=>h.n);let steps=1+hs.length,done=0;const tick=()=>onProg&&onProg(++done,steps);
+  let card=null;try{card=await gk('get_tee_scorecard',{courseId:id,tee:name})}catch(e){}tick();
+  const ch=card&&(C().findKey(card,['holes'])||[]);
+  if(Array.isArray(ch))for(const x of ch){const n=numOr(x.number??x.hole??x.n);if(n==null)continue;out.holes[n]={par:numOr(x.par),yards:numOr(x.yards??x.length??x.distance),si:numOr(x.strokeIndex??x.handicap??x.si)}}
+  let offline=false;
+  for(const n of hs){let bx=null;try{bx=await gk('get_tee_boxes',{courseId:id,hole:n})}catch(e){offline=true}tick();
+    const list=bx&&(Array.isArray(bx)?bx:C().findKey(bx,['boxes','teeBoxes','tee_boxes','results','tees']));
+    if(Array.isArray(list)){const want=String(name).toLowerCase();
+      const box=list.find(b=>{const ts=C().findKey(b,['teeSets','tees','sets','matches','matchedTees'])||[];return(Array.isArray(ts)?ts:[ts]).some(t=>String(typeof t==='object'?(t&&(t.name??t.tee)):t).toLowerCase()===want)});
+      if(box){const rg=C().rings(box).map(r=>r.map(C().asPt).filter(Boolean)).filter(r=>r.length>2);let p=null;
+        if(rg.length){const pts=rg[0];p={lat:pts.reduce((a,q)=>a+q.lat,0)/pts.length,lon:pts.reduce((a,q)=>a+q.lon,0)/pts.length}}else p=C().asPt(C().findKey(box,['center','centroid','location','point'])||box);
+        if(p){out.holes[n]=Object.assign(out.holes[n]||{},{tee:p})}}}}
+  return{data:out,offline,hasCard:Array.isArray(ch)&&ch.length>0}}
+async function openTees(){if(!course)return;const list=$('teeList'),cur0=teeSetName();openSheet('teeSheet');$('teeLoad').classList.add('hide');
+  if(course.demo||String(course.id)==='demo'){list.innerHTML='<div class="cell"><span class="cell-sub">Tee sets come with courses loaded from GolfKit.</span></div>';return}
+  list.innerHTML='<div class="cell"><span class="cell-sub">Loading tee sets…</span></div>';let names=[];
+  try{const lt=await gk('list_tees',{courseId:course.id});const arr=Array.isArray(lt)?lt:C().findKey(lt,['tees','teeSets','results'])||[];
+    names=(Array.isArray(arr)?arr:[]).map(t=>typeof t==='string'?t:t&&(t.name??t.tee??t.color)).filter(x=>typeof x==='string'&&x).map(x=>x.slice(0,30))}
+  catch(e){names=Object.keys(course.teeSets||{});if(!names.length){list.innerHTML=`<div class="cell"><span class="cell-sub">Can’t load tee sets right now (${esc(e.message)}). Your yardages and tees from the map still work.</span></div>`;return}}
+  if(!names.length){list.innerHTML='<div class="cell"><span class="cell-sub">GolfKit has no tee sets for this course.</span></div>';return}
+  list.innerHTML=names.map(nm=>`<button class="cell cell-btn" data-tee="${esc(nm)}"><span class="cell-main"><span class="cell-title">${esc(nm)}</span><span class="cell-sub">${course.teeSets&&course.teeSets[nm]?'saved on this phone':'downloads once, then free'}</span></span>${nm===cur0?ic('check','ic tee-check'):''}</button>`).join('')}
+$('teeList').onclick=async e=>{const b=e.target.closest('[data-tee]');if(!b)return;const nm=b.dataset.tee;
+  $('teeLoad').classList.remove('hide');$('teeBar').style.width='0';$('teeMsg').textContent='Getting yardages and tee spots…';
+  let r=null;if(!(course.teeSets&&course.teeSets[nm]))r=await teeData(nm,(d,t)=>{$('teeBar').style.width=Math.round(100*d/t)+'%';$('teeMsg').textContent=`Hole ${Math.min(d,course.holes.length)} of ${course.holes.length}…`});
+  if(r){if(!r.hasCard&&!Object.keys(r.data.holes).length){$('teeMsg').textContent=r.offline?'You’re offline and this tee set isn’t saved yet. Try again with signal.':'GolfKit had no data for that tee set.';return}
+    course.teeSets=Object.assign({},course.teeSets,{[nm]:r.data});await safe(NBStore.saveCourse(course))}
+  round.tee=nm;NBStore.setPref('tee:'+course.id,nm);invalidateModels();persist();shownKey='';closeSheets();renderAll();
+  toast(`${esc(nm)} tees${r&&r.offline?' · some tee spots unavailable offline':''}`)};
+$('teePickBtn').onclick=openTees;
+$('teeMoveBtn').onclick=()=>{const b=baseHole(),h=hole();const near=me&&b&&b.tee&&C().yards(me,b.tee)<60;
+  $('mtHere').disabled=!(near||playerOn());$('mtHereSub').textContent=near||playerOn()?'Stand on the tee you’re playing':'Get within 60 yds of the tee to use this';
+  $('mtReset').classList.toggle('hide',!h.teeMoved);$('mtKeep').checked=false;openSheet('moveTeeSheet')};
+function setTee(p,keep){const n=cur;if(keep){course.teeOverrides=Object.assign({},course.teeOverrides,{[n]:{lat:p.lat,lon:p.lon}});safe(NBStore.saveCourse(course))}
+  else{round.teeOverrides=Object.assign({},round.teeOverrides,{[n]:{lat:p.lat,lon:p.lon}})}
+  persist();shownKey='';renderAll();toast(`Tee moved${keep?' for this course':' for today'}`,{action:'Undo',onAction:()=>resetTee()})}
+function resetTee(){const n=cur;if(round.teeOverrides)delete round.teeOverrides[n];if(course.teeOverrides&&course.teeOverrides[n]){delete course.teeOverrides[n];safe(NBStore.saveCourse(course))}persist();shownKey='';renderAll()}
+$('mtHere').onclick=()=>{if(!me)return;const keep=$('mtKeep').checked;closeSheets();setTee(me,keep)};
+$('mtTap').onclick=()=>{teeTap={keep:$('mtKeep').checked,hole:cur};closeSheets();if(mapOK)NBMap.resetMeasure();showBanner('Tap the map where the tee is',()=>{teeTap=null})};
+$('mtReset').onclick=()=>{closeSheets();resetTee();toast('Tee reset to the map')};
+function finishTeeTap(p){const t=teeTap;teeTap=null;hideBanner();setTimeout(()=>{try{NBMap.resetMeasure()}catch(e){}},0);if(t.hole!==cur)return;setTee(p,t.keep)}
 
 /* my bag */
 function renderBagSub(){const b=NBStore.pref('bag',null);$('bagSub').textContent=Array.isArray(b)&&b.length?`${b.length} clubs · ${b.map(x=>shortClub(x.club)+' '+x.dist).slice(0,4).join(', ')}…`:'Typical distances for your handicap · tap to set your own'}
@@ -876,10 +945,12 @@ function openSheet(id){$('shotBar').classList.add('hide');qa('.sheet').forEach(s
 function closeSheets(){qa('.sheet').forEach(s=>s.classList.add('hide'));$('scrim').classList.add('hide');if(askRes){const r=askRes;askRes=null;r(false)}}
 /* ask(): bottom-sheet confirm (HIG action sheet). Resolves true/false. Use for anything that spends money or removes data. */
 let askRes=null;
+/* o.alt adds a second choice (resolves 'alt'); body is trusted markup built from numbers/esc() only */
 function ask(title,body,ok,o={}){return new Promise(res=>{
   if(askRes)askRes(false);$('askTitle').textContent=title;$('askBody').innerHTML=body;const b=$('askOk');b.textContent=ok;b.classList.toggle('btn-destructive',!!o.danger);
+  const alt=$('askAlt');alt.classList.toggle('hide',!o.alt);alt.textContent=o.alt||'';
   openSheet('askSheet');askRes=res;
-  b.onclick=()=>{askRes=null;closeSheets();res(true)};$('askCancel').onclick=()=>closeSheets()})}
+  b.onclick=()=>{askRes=null;closeSheets();res(true)};alt.onclick=()=>{askRes=null;closeSheets();res('alt')};$('askCancel').onclick=()=>closeSheets()})}
 $('scrim').onclick=closeSheets;
 qa('[data-close]').forEach(b=>b.addEventListener('click',closeSheets));
 /* drag a sheet's grip down to dismiss */

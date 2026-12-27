@@ -148,7 +148,7 @@ test('whitelist: drops unexpected actions/fields, clamps numbers, canonical club
   assert.deepEqual(out[2], { type: 'shot', club: '56°' });
   assert.deepEqual(out[3], { type: 'score', score: 15 });
   assert.deepEqual(out[4], { type: 'putts', n: 0 });
-  assert.deepEqual(out[5], { type: 'penalty', n: 1 });
+  assert.deepEqual(out[5], { type: 'penalty', n: 1, kind: null });
   assert.deepEqual(out[6], { type: 'nav', hole: 18 });
   assert.equal(out[7].type, 'note'); assert.equal(out[7].target, 'last');
   assert.deepEqual(Object.keys(out[7].ctx).sort(), ['exclude', 'reason', 'weight']);
@@ -237,4 +237,19 @@ test('Blobs down: memory fallback uses conservative caps', async () => {
   const codes = [];
   for (let i = 0; i < 5; i++) codes.push((await h(req(good('undo', { deviceId: 'devMEMCAP' + i })), ctx())).status);
   assert.deepEqual(codes.slice(-2), [429, 429]);
+});
+
+test('v5: server whitelist for penalty kind/strokes and ctx.shape; prompt + schema mention them', async () => {
+  assert.deepEqual(sanitizeActions([{ type: 'penalty', n: 1, kind: 'hazard' }, { type: 'penalty', n: 9, kind: 'ob' }, { type: 'penalty', kind: 'moon' }]),
+    [{ type: 'penalty', n: 1, kind: 'hazard' }, { type: 'penalty', n: 2, kind: 'ob' }, { type: 'penalty', n: 1, kind: null }]);
+  assert.deepEqual(sanitizeActions([{ type: 'note', ctx: { shape: 'pull', intended: 'draw' } }, { type: 'note', ctx: { shape: 'wobble' } }]),
+    [{ type: 'note', target: 'last', ctx: { shape: 'pull', intended: 'draw' } }]);
+  const f = mockFetch([toolReply([{ type: 'penalty', n: 1, kind: 'unplayable' }])]);
+  const h = createHandler({ env: env(), fetch: f, store: mockStore() });
+  const j = await (await h(req(good('unplayable, taking a drop')), ctx())).json();
+  assert.deepEqual(j.actions, [{ type: 'penalty', n: 1, kind: 'unplayable' }]);
+  const b = f.calls[0].body, item = b.tools[0].input_schema.properties.actions.items.properties;
+  assert.deepEqual(item.kind.enum, ['hazard', 'ob', 'unplayable', 'lost']);
+  assert.deepEqual(item.ctx.properties.shape.enum, ['slice', 'hook', 'push', 'pull', 'straight']);
+  assert.match(b.system, /out of bounds = 1 stroke plus distance/);
 });

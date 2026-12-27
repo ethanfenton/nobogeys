@@ -1,7 +1,7 @@
 import asyncio, sys, json
 sys.path.insert(0, '/home/claude/nobogeys/test'); sys.path.insert(0, '/home/claude/nobogeys/test/design')
 from harness import open_app
-from shoot import stubify, shot
+from shoot import stubify, shot, safearea
 
 async def drag(page, x0, y0, x1, y1, steps=8):
     # touch-like pointer drag via mouse (map listens to pointer events)
@@ -12,10 +12,12 @@ async def drag(page, x0, y0, x1, y1, steps=8):
 
 async def main(which):
     allerr = []
-    W, H = (375, 667) if 'se' in which else (390, 844)
-    sfx = '_se' if 'se' in which else ''
+    W, H = (375, 667) if 'se' in which else (430, 932) if 'max' in which else (390, 844)
+    sfx = '_se' if 'se' in which else '_max' if 'max' in which else ''
+    safe = 'se' not in which
     async with open_app(seed_old=True, gps=('hole', 4, 160), width=W, height=H) as (page, _, errors):
         await stubify(page)
+        if safe: await safearea(page)
         await page.wait_for_timeout(1500)
         await shot(page, 'play_migrated' + sfx)
         await page.wait_for_timeout(6500)
@@ -26,22 +28,20 @@ async def main(which):
         await shot(page, 'play_measure' + sfx)
         await page.click('#scoreBtn'); await page.wait_for_timeout(400)
         await shot(page, 'score_sheet_empty' + sfx)
-        await page.click('#ssScore .chip[data-v="6"]'); await page.click('#ssPutts .chip[data-v="2"]'); await page.click('#ssFw [data-fw="left"]')
+        await page.click('#scPlus'); await page.click('#ptPlus')
         await shot(page, 'score_sheet' + sfx)
         await page.click('#ssDone'); await page.wait_for_timeout(400)
         await shot(page, 'play_hole5' + sfx)
         await page.click('#prevHole'); await page.wait_for_timeout(300)
         await shot(page, 'play_back_to_4' + sfx)
-        await page.click('#holeBtn'); await shot(page, 'hole_grid' + sfx); await page.mouse.click(30, 20)
-        if await page.locator('#hazBtn').is_visible():
-            await page.click('#hazBtn'); await shot(page, 'haz_sheet' + sfx); await page.mouse.click(30, 20)
-        await page.click('#tagBtn'); await shot(page, 'club_sheet' + sfx); await page.click('#clubGrid button:nth-child(1)')
+        await page.click('#holeBtn'); await shot(page, 'hole_grid' + sfx); await page.evaluate("NBApp.closeSheets()")
+        await page.click('#clubChips .club-chip:not(.is-more) >> nth=0'); await shot(page, 'club_confirm' + sfx); await page.click('#selGo')
         await shot(page, 'toast_club' + sfx)
         await page.click('#tabs [data-v=card]'); await shot(page, 'card' + sfx)
         await page.click('#finishBtn'); await page.wait_for_timeout(300)
         if await page.locator('#askSheet').is_visible():
             await shot(page, 'finish_confirm' + sfx); await page.click('#askOk')
-        await shot(page, 'summary' + sfx); await page.mouse.click(30, 20)
+        await shot(page, 'summary' + sfx); await page.evaluate("NBApp.closeSheets()")
         await page.click('#tabs [data-v=stats]'); await shot(page, 'stats' + sfx)
         await page.click('#tabs [data-v=setup]'); await page.wait_for_timeout(500); await shot(page, 'setup' + sfx)
         await page.evaluate("document.getElementById('vSetup').scrollTop=700"); await shot(page, 'setup2' + sfx)
